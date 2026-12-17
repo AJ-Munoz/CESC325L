@@ -253,6 +253,7 @@ body.preview #rep{display:block}
 .paper .ans{white-space:pre-wrap;margin:4px 0 14px;padding:8px 10px;border-left:3px solid #ccc}
 .paper .empty{color:#b00;font-style:italic}
 .paper .qt{font-weight:600;margin:12px 0 0}
+.paper h2 .pts{float:right;font-weight:500;font-size:13px;color:#555}
 .paper .rk{font-weight:500;font-size:13px;margin-left:6px}.paper .rk.ok{color:#11804a}.paper .rk.no{color:#c83c00}.paper .rk.na{color:#666}
 .paper .meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 20px}
 @media print{
@@ -536,22 +537,32 @@ function render(){
 
 /* ---------- report ---------- */
 function report(){
+  // laid out in the order of the "Lab Reports" rubric so grading goes straight down the page
   const n = S.names, a = (v, mono) => v && String(v).trim() ? (mono ? '<pre>' + esc(v) + '</pre>' : '<div class="ans">' + esc(v) + '</div>') : '<div class="ans empty">No answer</div>';
-  const qs = allBlocks().filter(b => b.t === 'q'), chs = allBlocks().filter(b => b.t === 'choice');
+  let head = ''; const pre = [], qs = [], code = [];
+  D.sections.forEach(s => s.blocks.forEach(b => {
+    if (b.t === 'h') head = b.text;
+    if (b.t === 'q') (b.mono ? code : /pre-?lab|calculation/i.test(head) ? pre : qs).push(b);
+  }));
+  const chs = allBlocks().filter(b => b.t === 'choice');
+  const blanks = GAPS.filter(g => /^b/.test(g.id)), cgaps = GAPS.filter(g => /^g/.test(g.id)), writes = GAPS.filter(g => g.area);
+  const gapRow = g => { const r = S.gapOk[g.id]; return '<p class="qt">' + g.no + ' · ' + esc(g.lab) + (r ? ' <span class="rk ' + r + '">' + MARK[r][0] + '</span>' : '') + '</p>' + a(S.gaps[g.id], !/^b/.test(g.id)) };
+  const qRow = q => '<p class="qt">' + esc(q.label) + '. ' + fmt(q.text) + '</p>' + a(S.q[q.id], q.mono);
+  const H = (t, pts) => '<h2>' + t + '<span class="pts">' + pts + '</span></h2>';
   let h = '<h1>' + esc(D.title) + '</h1><p class="rs">' + esc(D.subtitle) + ' · ' + esc(D.course) + '</p>' +
     '<div class="meta"><div><b>Team member 1:</b> ' + esc(n.n1 || '—') + '</div><div><b>Team member 2:</b> ' + esc(n.n2 || '—') + '</div>' +
     '<div><b>Section:</b> ' + esc(n.sec || '—') + '</div><div><b>Printed:</b> ' + esc(new Date().toLocaleString()) + '</div></div>';
-  h += '<h2>Checkpoints</h2><table><thead><tr><th>Checkpoint</th><th>Status</th></tr></thead><tbody>' +
-    checks().map(c => '<tr><td>' + fmt1(c.name) + '</td><td>' + (S.checks[c.id] ? 'Signed off · ' + esc(when(S.checks[c.id].t)) : '<span class="empty">Not signed</span>') + '</td></tr>').join('') + '</tbody></table>';
-  if (GAPS.length || ASKS.length) {
-    h += '<h2>Code gaps and code questions</h2>';
-    h += GAPS.map(g => { const r = S.gapOk[g.id]; return '<p class="qt">' + g.no + ' · ' + esc(g.lab) + (r ? ' <span class="rk ' + r + '">' + MARK[r][0] + '</span>' : '') + '</p>' + a(S.gaps[g.id], true) }).join('');
-    h += ASKS.map(q => '<p class="qt">' + q.no + ' · ' + esc(q.lab) + '</p>' + a(S.asks[q.id])).join('');
+  h += H('Verification sections', '15 pts') + '<table><thead><tr><th>Checkpoint</th><th>Status</th></tr></thead><tbody>' +
+    checks().map(c => '<tr><td>' + fmt1(c.name) + '</td><td>' + (S.checks[c.id] ? 'Signed off · ' + esc(when(S.checks[c.id].t)) : '<span class="empty">Not signed</span>') + '</td></tr>').join('') + '</tbody></table>' +
+    blanks.map(gapRow).join('') + pre.map(qRow).join('');
+  if (cgaps.length || ASKS.length || builds().length) {
+    h += H('Functional experiment', '25 pts') + cgaps.map(gapRow).join('') + ASKS.map(q => '<p class="qt">' + q.no + ' · ' + esc(q.lab) + '</p>' + a(S.asks[q.id])).join('');
+    if (builds().length) h += '<p class="qt">Build-it-yourself log</p><table><thead><tr><th>Function</th><th>Approach</th><th>Hints</th><th>Compared</th></tr></thead><tbody>' +
+      builds().map(b => { const s = B(b.id); return '<tr><td>' + esc(b.title) + '</td><td>' + (s.viewed ? 'Opened the code' : 'Built it') + '</td><td>' + s.hints + '/' + b.hints.length + '</td><td>' + (s.cmpEver ? 'Yes' : 'No') + '</td></tr>' }).join('') + '</tbody></table>';
   }
-  if (chs.length) h += '<h2>Extensions chosen</h2><p>' + (chs.flatMap(ch => ch.options.filter(o => S.choice[o.id])).map(o => fmt1(o.label)).join('<br>') || '<span class="empty">None selected</span>') + '</p>';
-  if (qs.length) h += '<h2>Lab report questions</h2>' + qs.map(q => '<p class="qt">' + esc(q.label) + '. ' + fmt(q.text) + '</p>' + a(S.q[q.id], q.mono)).join('');
-  if (builds().length) h += '<h2>Build-it-yourself log</h2><table><thead><tr><th>Function</th><th>Approach</th><th>Hints</th><th>Compared</th></tr></thead><tbody>' +
-    builds().map(b => { const s = B(b.id); return '<tr><td>' + esc(b.title) + '</td><td>' + (s.viewed ? 'Opened the code' : 'Built it') + '</td><td>' + s.hints + '/' + b.hints.length + '</td><td>' + (s.cmpEver ? 'Yes' : 'No') + '</td></tr>' }).join('') + '</tbody></table>';
+  if (qs.length) h += H('Questions', '40 pts') + qs.map(qRow).join('');
+  if (chs.length) h += H('Extra points', 'up to 20 pts') + '<p>' + (chs.flatMap(ch => ch.options.filter(o => S.choice[o.id])).map(o => fmt1(o.label)).join('<br>') || '<span class="empty">None selected</span>') + '</p>';
+  h += H('Appendix — sketches', '20 pts') + (code.map(qRow).join('') + writes.map(gapRow).join('') || '<p class="empty">Add your complete sketches here.</p>');
   $('#paper').innerHTML = h;
 }
 
