@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CESC 325L lab companion</title>
-<meta name="claude:search" content="An interactive lab companion for a microcontroller course: a list of weekly labs, each opening as a page where students work through the lab step by step, can rebuild selected code blocks themselves with hints and a compare button, fill in required code gaps and questions, get instructor checkpoint sign-offs, print a lab report as PDF, and plot logged CSV data in the browser. Clean aluminium-grey technical style with orange accents and code panels.">
+<meta name="claude:search" content="An interactive lab companion for a microcontroller course: a searchable list of weekly labs, each opening as a page where students work through the lab step by step, can rebuild selected code blocks themselves with hints and a compare button, fill in required code gaps and questions, get instructor checkpoint sign-offs, print a lab report as PDF, and plot logged CSV data in the browser. Clean aluminium-grey technical style with orange accents and code panels.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -49,6 +49,7 @@ nav.bar .links{display:flex;gap:2px;flex:1;white-space:nowrap}
 nav.bar a{color:inherit;text-decoration:none;font-size:14px;padding:12px 10px;opacity:.75;flex:none}
 nav.bar a.home{opacity:1;font-weight:600;border-right:1px solid color-mix(in srgb,var(--bg) 25%,transparent);padding-right:14px;margin-right:4px}
 nav.bar a:hover,nav.bar a.cur{opacity:1;box-shadow:inset 0 -2px var(--acc)}
+.fbtn{flex:none;background:transparent;color:inherit;border:1px solid color-mix(in srgb,var(--bg) 40%,transparent);border-radius:8px;padding:8px 12px;font-size:14px;min-height:36px;margin-right:8px}
 .pbtn{flex:none;background:var(--acc);color:#111;border:0;border-radius:8px;padding:8px 14px;font-weight:600;font-size:14px;min-height:36px}
 @media(max-width:600px){nav.bar{position:static}}
 </style>
@@ -72,7 +73,7 @@ nav.bar a:hover,nav.bar a.cur{opacity:1;box-shadow:inset 0 -2px var(--acc)}
    <div class="regline" id="regline"></div>
   </div>
  </div>
- <nav class="bar"><div class="wrap"><a class="home" href="#">All labs</a><div class="links scroll" id="nav"></div><button class="pbtn" data-act="preview" type="button">Report</button></div></nav>
+ <nav class="bar"><div class="wrap"><a class="home" href="#">All labs</a><div class="links scroll" id="nav"></div><button class="fbtn" data-act="find" type="button">Search labs</button><button class="pbtn" data-act="preview" type="button">Report</button></div></nav>
 </header>
 
 <style>
@@ -119,11 +120,36 @@ a.lcard:hover,a.lcard:focus-visible{border-color:var(--acc)}
 .lcard span{color:var(--mute);font-size:15px}
 .lcard small{font-size:14px;color:var(--mute)}
 .lcard small.on{color:var(--ok);font-weight:600}
+.find{padding-top:clamp(24px,4vw,40px)}
+#findov{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:none;padding:clamp(12px,4vh,48px) 12px;overflow:auto}
+#findov.on{display:block}
+#findov .panel{background:var(--bg);max-width:960px;margin:0 auto;border-radius:16px;padding:6px 0 18px;position:relative}
+#findov .find{padding-top:18px}
+#findov .x{position:absolute;top:10px;right:12px;border:0;background:transparent;font-size:15px;color:var(--mute);min-height:44px;padding:0 10px}
+.find label{display:block;font-weight:600;font-size:17px;margin-bottom:8px}
+.frow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.frow input{flex:1 1 320px;font:16px var(--mono);background:var(--pan);color:var(--ink);border:1.5px solid var(--ink);border-radius:10px;padding:12px 14px;min-height:48px}
+.frow .note{margin:0;flex:1 1 260px}
+#qres{display:grid;gap:12px;margin-top:16px}
+.qlab{background:var(--pan);border-radius:12px;padding:14px 16px}
+.qlab h3{margin:0 0 8px;font-size:16px}
+.qhit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit}
+.qhit:first-of-type{border-top:0}
+.qhit code{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.qhit mark{background:color-mix(in srgb,var(--acc) 35%,transparent);color:inherit;border-radius:3px}
+.qhit small{color:var(--mute);font-size:13px}
+.qhit .def{color:var(--acc2);font-weight:600}
+a.qhit:hover code{text-decoration:underline}
 .lcard.word{background:transparent;border:1.5px dashed var(--line)}
 .lcard.word .num{color:var(--mute)}
 </style>
 <div id="list">
- <div class="lhead"><div class="wrap"><p id="lcourse"></p><h1>Lab companion</h1><p class="libs" style="margin-top:16px;max-width:62ch">The Word lab document is your main reference. These pages are optional: build some functions yourself, check your gaps, get checkpoints signed and print your report.</p></div></div>
+ <div class="lhead"><div class="wrap"><p id="lcourse"></p><h1>Lab companion</h1><p class="libs" style="margin-top:16px;max-width:62ch">The Word lab document is your main reference. These pages are optional: build some functions yourself, check your gaps, get checkpoints signed, print your report, and look up code from earlier labs.</p></div></div>
+ <div class="wrap find" id="find">
+  <label for="q">Find a function or keyword in any lab</label>
+  <div class="frow"><input id="q" type="search" placeholder="drive, tone, millis, 0x20, analogWrite…" autocomplete="off" spellcheck="false"><span class="note" id="qn">Look it up the way you would in documentation: a function name or a word from the code.</span></div>
+  <div id="qres"></div>
+ </div>
  <div class="wrap lgrid" id="lgrid"></div>
 </div>
 
@@ -240,6 +266,7 @@ body.preview #rep{display:block}
  .paper .ans,.paper pre,.paper tr{break-inside:avoid}
 }
 </style>
+<div id="findov" role="dialog" aria-modal="true" aria-label="Search all labs"><div class="panel"><button class="x" type="button" data-act="findclose">Close ✕</button><div id="findslot"></div></div></div>
 <div id="rep" class="wrap">
  <div class="rbar">
   <button class="btn" data-act="back" type="button">← Back to lab</button>
@@ -421,9 +448,9 @@ const R = {
   table: b => '<div class="tbl"><table class="' + (b.head.length > 4 ? '' : 'stack') + '"><thead><tr>' + b.head.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
     b.rows.map(r => '<tr>' + r.map((c, i) => '<td>' + (i === b.codecol ? '<code>' + esc(c) + '</code>' : esc(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>',
   img: b => '<figure class="fig"><img src="' + esc(b.src) + '" alt="' + esc(b.alt || 'Figure from the lab document') + '" loading="lazy"></figure>',
-  code: b => codeBox(b.code, false, b.learn),
+  code: b => '<div id="' + D.id + '-k' + (b._k ?? '') + '">' + codeBox(b.code, false, b.learn) + '</div>',
   output: b => codeBox(b.code, true),
-  build: b => '<div class="build" id="blk-' + b.id + '"></div>',
+  build: b => '<span id="' + D.id + '-k' + (b._k ?? '') + '"></span><div class="build" id="blk-' + b.id + '"></div>',
   check: b => '<div class="check" id="chk-' + b.id + '"></div>',
   tool: b => '<div class="tool" id="tool-' + b.tool + '"></div>',
   write: b => { const g = GAPS.find(x => x.id === b.id); return '<div class="write"><label for="gap-' + b.id + '"><b>' + (g?.no || '') + '</b> · ' + fmt1(b.label) + ' <span class="note">(write it here or in the Arduino IDE)</span></label><textarea id="gap-' + b.id + '" data-k="gaps.' + b.id + '" class="mine" spellcheck="false" placeholder="your code"></textarea></div>' },
@@ -475,8 +502,10 @@ function fill(root){
 }
 
 /* ---------- page ---------- */
+function numberBlocks(L){ let k = 0; L.sections.forEach(s => s.blocks.forEach(b => { if (b.code) b._k = ++k })) }
 function render(){
   GAPS = []; ASKS = []; CHK = D.checks || {};
+  numberBlocks(D);
   document.title = D.title.replace(/:.*/, '') + ' companion';
   $('#course').textContent = D.course;
   $('#title').textContent = D.title;
@@ -728,6 +757,8 @@ document.addEventListener('click', e => {
   if (act === 'mode') { const s = B(b.id); s.mode = t.dataset.m; if (s.mode === 'i') s.viewed = true; save(); drawBuild(b) }
   if (act === 'hint') { const s = B(b.id); s.hints = Math.min(s.hints + 1, b.hints.length); save(); drawBuild(b) }
   if (act === 'compare') { const s = B(b.id); s.cmp = !s.cmp; if (s.cmp) s.cmpEver = true; save(); drawBuild(b) }
+  if (act === 'find') openFind();
+  if (act === 'findclose') closeFind();
   if (act === 'preview') { report(); document.body.classList.add('preview'); scrollTo(0, 0) }
   if (act === 'back') { document.body.classList.remove('preview') }
   if (act === 'print') {
@@ -743,6 +774,50 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'p' && D) report() });
 window.addEventListener('beforeprint', () => { if (D && !document.body.classList.contains('list')) report() });
 const io = new IntersectionObserver(es => es.forEach(x => { if (x.isIntersecting) document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('cur', a.getAttribute('href') === '#' + x.target.id)) }), {rootMargin: '-40% 0px -55% 0px'});
+
+/* ---------- search across labs ---------- */
+let ALL = null;
+async function allLabs(){
+  if (ALL) return ALL;
+  const ls = IDX.labs.filter(l => l.status === 'companion');
+  ALL = await Promise.all(ls.map(l => getLab(l.n).then(d => (numberBlocks(d), d))));
+  return ALL;
+}
+const strip = l => l.replace(/\[\[gap:[\w-]+\|[^\]]*\]\]/g, '▢').replace(/\[\[ask:[\w-]+\|([^\]]*)\]\]/g, '// $1');
+async function search(q){
+  const box = $('#qres'); q = q.trim();
+  if (q.length < 2) { box.innerHTML = ''; $('#qn').textContent = 'Look it up the way you would in documentation: a function name or a word from the code.'; return }
+  const labs = await allLabs(), ql = q.toLowerCase(), defRe = new RegExp('^\\w[\\w\\s\\*&]*\\b' + q.replace(/[^\w]/g, '') + '\\s*\\(', 'i');
+  let total = 0;
+  const html = labs.map(d => {
+    const hits = [];
+    d.sections.forEach(s => s.blocks.forEach(b => {
+      if (!b.code || b.t === 'output') return;
+      b.code.forEach(raw => {
+        const l = strip(raw);
+        if (!l.toLowerCase().includes(ql)) return;
+        const def = /^\w/.test(l) && defRe.test(l) && /\{\s*(\/\/.*)?$/.test(l);
+        // a build-it-yourself function shows only its first line, so the search never hands over the answer
+        if (b.t === 'build' && !def) return;
+        hits.push({def, l: l.trim().replace(/\s{3,}/g, '   '), href: '#' + d.id + '-k' + b._k, where: s.title.split(/ [—–-] /)[0]});
+      });
+    }));
+    if (!hits.length) return '';
+    hits.sort((a, b) => b.def - a.def);
+    total += hits.length;
+    const shown = hits.slice(0, 8), mk = t => esc(t).replace(new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => '<mark>' + m + '</mark>');
+    return '<div class="qlab"><h3>' + esc(d.title) + '</h3>' + shown.map(h => '<a class="qhit" href="' + h.href + '"><code>' + mk(h.l.length > 110 ? h.l.slice(0, 110) + '…' : h.l) + '</code><small>' + (h.def ? '<span class="def">defined here</span> · ' : '') + esc(h.where) + '</small></a>').join('') +
+      (hits.length > shown.length ? '<p class="note">' + (hits.length - shown.length) + (hits.length - shown.length === 1 ? ' more line' : ' more lines') + ' in this lab.</p>' : '') + '</div>';
+  }).join('');
+  box.innerHTML = html || '<p class="note">Nothing found for “' + esc(q) + '”. Try a shorter name or a different spelling.</p>';
+  $('#qn').textContent = total ? total + ' lines found. Open one to see it in its lab.' : '';
+}
+function openFind(){ const f = $('#find'); $('#findslot').appendChild(f); $('#findov').classList.add('on'); $('#q').focus(); $('#q').select() }
+function closeFind(){ if (!$('#findov').classList.contains('on')) return; $('#findov').classList.remove('on'); $('#lgrid').before($('#find')) }
+$('#findov').addEventListener('click', e => { if (e.target.id === 'findov') closeFind() });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFind() });
+let qT;
+document.addEventListener('input', e => { if (e.target.id === 'q') { clearTimeout(qT); qT = setTimeout(() => search(e.target.value), 200) } });
 
 /* ---------- routing: #lab03 (or ?lab=03) opens a lab, nothing opens the list ---------- */
 async function getIndex(){ if (DATA) return DATA.index; const r = await fetch('labs/index.json'); return r.json() }
@@ -765,12 +840,13 @@ function showList(){
 }
 let current = '';
 async function route(){
+  closeFind();
   const n = want();
   if (!n) { current = ''; showList(); return }
   const entry = IDX.labs.find(l => l.n === n);
   if (!entry || entry.status !== 'companion') { location.hash = ''; return }
   document.body.classList.remove('list');
-  if (current === n) return;                       // same lab: just a section link
+  if (current === n) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); return }
   current = n;
   D = await getLab(n);
   KEY = 'cesc325-' + D.id + '-v2';
