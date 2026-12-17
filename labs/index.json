@@ -1,0 +1,100 @@
+{
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "term": "ERAU Prescott · Fall 2026",
+ "labs": [
+  {
+   "n": "01",
+   "title": "Lab 1: Arduino Startup",
+   "subtitle": "Mission Control — First Contact",
+   "status": "companion",
+   "checkpoints": 4,
+   "builds": 2
+  },
+  {
+   "n": "02",
+   "title": "Lab 2: Multiplexers, LED Display, Binary, HEX",
+   "subtitle": "Launch Sequencer — T-Minus Ten",
+   "status": "companion",
+   "checkpoints": 5,
+   "builds": 0
+  },
+  {
+   "n": "03",
+   "title": "Lab 3: Buttons and Serial",
+   "subtitle": "Asteroid Defense — Gatling Turrets",
+   "status": "companion",
+   "checkpoints": 4,
+   "builds": 2
+  },
+  {
+   "n": "04",
+   "title": "Lab 4: Display",
+   "subtitle": "Deep Space Navigation — Asteroid Run",
+   "status": "companion",
+   "checkpoints": 5,
+   "builds": 3
+  },
+  {
+   "n": "05",
+   "title": "Lab 5: Environmental Sensing",
+   "subtitle": "Sensor Payload Calibration",
+   "status": "companion",
+   "checkpoints": 5,
+   "builds": 1
+  },
+  {
+   "n": "06",
+   "title": "Lab 6: Inertial Measurement Unit",
+   "subtitle": "Inertial Guidance — Which Way Is Up",
+   "status": "companion",
+   "checkpoints": 5,
+   "builds": 0
+  },
+  {
+   "n": "06s",
+   "title": "Lab 6 Side Quest: Flight Recorder",
+   "subtitle": "Salvage — The Card Is the Only Witness",
+   "status": "companion",
+   "checkpoints": 1,
+   "builds": 0
+  },
+  {
+   "n": "07",
+   "title": "Lab 7: Distance, Servo and Motors",
+   "subtitle": "Prospecting Survey — Map It, Then Move",
+   "status": "companion",
+   "checkpoints": 6,
+   "builds": 2
+  },
+  {
+   "n": "08",
+   "title": "Lab 8: Peak Detection",
+   "subtitle": "Diamond Storm — Telling an Event from a Big Number",
+   "status": "companion",
+   "checkpoints": 5,
+   "builds": 0
+  },
+  {
+   "n": "09",
+   "title": "Lab 9: Control",
+   "subtitle": "Bench Qualification — Making a Machine Arrive",
+   "status": "companion",
+   "checkpoints": 5,
+   "builds": 2
+  },
+  {
+   "n": "10",
+   "title": "Lab 10: Wireless",
+   "subtitle": "Friend or Foe: Ground Station Telemetry Link",
+   "status": "word"
+  },
+  {
+   "n": "11",
+   "title": "Lab 11: Diagnostics",
+   "subtitle": "Pre-Flight Checkout: Certifying a Vehicle for Another Mission",
+   "status": "companion",
+   "checkpoints": 4,
+   "builds": 0
+  }
+ ]
+}

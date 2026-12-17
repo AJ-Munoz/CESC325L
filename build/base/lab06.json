@@ -1,0 +1,739 @@
+{
+ "id": "lab06",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 6: Inertial Measurement Unit",
+ "subtitle": "Inertial Guidance — Which Way Is Up",
+ "libraries": "Arduino_LSM6DSOX, QMC5883LCompass (by MPrograms), Adafruit_GFX, Adafruit_ST7789. Install via Sketch → Include Library → Manage Libraries. Lab PCs reset nightly — Reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Something is eating Kepler-442b. The colony's long-range telescopes found the swarm three months ago: space serpents, continent sized, coiled around the planet and consuming lithium seas, frozen methane, and entire rare earth crust. The colony gave them a name (Ouroboros irrationalis) and a deadline. At the current rate the planet is a stripped husk in eleven weeks. Command's answer is a kinetic interceptor: one vehicle, one launch window, and one azimuth angle."
+    },
+    {
+     "t": "p",
+     "text": "T minus two minutes. The vehicle is on the rail, fueled, and the flight computer is running. Every subsystem you have built this semester reports green: the countdown display, the console triggers, the navigation screen, the sensor payload. The rocket knows the temperature of its own skin and the brightness of the sky above it. **However:** It does not know which way it is pointing."
+    },
+    {
+     "t": "p",
+     "text": "The inertial guidance unit came back dead: no attitude, no heading, and no rates. A rocket that cannot measure its own attitude cannot be steered, as thrust-vector-control works by driving an attitude error to zero, and with no attitude, there is no error to drive. The engine gimbals have nothing to aim at, and the vehicle flies wherever aerodynamics and luck take it, which is not a trajectory; it is a tumble, ending with the safety officer reaching for the self-destruct switch while the serpents keep feeding."
+    },
+    {
+     "t": "p",
+     "text": "Your job before the count resumes: bring the guidance unit online. You have two sensors, but neither of the two can reveal attitude on their own; they have to reveal it together."
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes. Find out which way is up, or Kepler-442b goes dark."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "INERTIAL GUIDANCE UNIT RECOVERY — PRIORITY ALPHA. The LSM6DSOX six-axis inertial measurement unit will report specific force on three axes (in g) and angular velocity on three axes (in degrees per second) via the I2C bus. The QMC5883L magnetometer shall report launch azimuth in degrees for confirmation against the intercept corridor. Accelerometer-derived pitch is corrupted by vibration and by any acceleration other than gravity; gyroscope-integrated pitch accumulates unbounded drift from sensor bias. A first-order complementary filter shall fuse both estimates into a single attitude solution with tunable blend coefficient alpha. Fused pitch shall drive the attitude indicator on the guidance display and stream to the telemetry downlink at 1 Hz. Intercept window closes in 68 days. There is no second vehicle."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand every term in the mission briefing. That is the mission.*"
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "What an IMU Actually Measures",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "An Inertial Measurement Unit does not measure position, and it does not measure attitude. It measures two things; everything else is math you have to do yourself."
+    },
+    {
+     "t": "p",
+     "text": "**The accelerometer** measures acceleration along three axes, reported in *g* (1 g = 9.81 m/s² or 32.2 ft/s²). Sitting still on a bench it reads about 1 g on whichever axis points down, because gravity is pulling on it. That is the useful trick: gravity points toward the center of the Earth, so the direction of the 1 g reading tells you which way is down. Tilt the vehicle, and the gravity vector splits between axes; and from that split you can compute a tilt angle."
+    },
+    {
+     "t": "p",
+     "text": "**The gyroscope** measures angular rate, this is, how fast the vehicle is rotating in degrees per second. It does not measure angles. To get angle from rate you must integrate it, which means multiplying the rate by the elapsed time and adding it to the angle you had before. At every loop, you have a little more angle."
+    },
+    {
+     "t": "h",
+     "text": "Why Neither Sensor Can Be Trusted",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Here is the problem that makes guidance hard, and this lab important."
+    },
+    {
+     "t": "p",
+     "text": "**The accelerometer is noisy, and it lies under thrust.** It does not measure gravity; it measures every acceleration acting on it, and it cannot tell them apart. Tap the bench and the reading jumps. Slide the board sideways and it reports that motion as tilt. On a real vehicle this is far worse than on your bench: a rocket under power is accelerating at several g, and the accelerometer cheerfully adds that to gravity and hands you an attitude that is wildly, confidently wrong for the entire burn."
+    },
+    {
+     "t": "p",
+     "text": "**The gyroscope drifts.** Its instantaneous readings are smooth and clean, far better than the accelerometer. But you are integrating them, and integration accumulates every error you feed it. A bias of half a degree per second becomes thirty degrees of error after one minute. Left running long enough, and the gyroscope will report the vehicle is inverted while it sits level on the bench, and it will report it without hesitation."
+    },
+    {
+     "t": "p",
+     "text": "One sensor is right on average but noisy. The other is smooth but wrong in the long run. Two matched, opposite failures. One word is the answer: complementary."
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "This is where inertial navigation came from —",
+     "text": "The V-2 flew on gyroscopes alone in 1944, and drift is exactly why it could not hit a target smaller than a city. Since then, all guided vehicles have fought the same battle: the Minuteman, the Apollo guidance computer, the autopilot in your aircraft! The equation you are about to write, in one line, is the ancestor of all of it, and it is also the reason your phone knows which way it is being held."
+    },
+    {
+     "t": "h",
+     "text": "The Complementary Filter",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "A complementary filter blends the two estimates: trust the gyroscope for fast changes, let the accelerometer slowly pull the answer back toward truth."
+    },
+    {
+     "t": "code",
+     "code": [
+      "θ[t] = α ( θ[t−1] + ω·Δt ) + (1 − α) atan2(ax, az)"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The first term at the right-hand side is the gyroscope prediction, which takes the last loop's angle and adds how far you rotated since. The second term is the accelerometer measurement: the tilt implied by the gravity vector right now. Alpha decides how much you trust each one."
+    },
+    {
+     "t": "table",
+     "head": [
+      "Alpha",
+      "Behavior"
+     ],
+     "rows": [
+      [
+       "α = 1.0",
+       "Pure gyroscope. Perfectly smooth, drifts away and never comes back."
+      ],
+      [
+       "α = 0.98",
+       "Typical. Smooth response with slow correction toward truth."
+      ],
+      [
+       "α = 0.5",
+       "Equal trust. Visibly jittery."
+      ],
+      [
+       "α = 0.0",
+       "Pure accelerometer. No drift but jumps at every bump."
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "text": "You will tune alpha yourself and watch the tradeoff. There is no single correct value; it depends on your sensors and your mission."
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Try this experiment",
+     "text": "Once your filter is running in Part 2, think about what alpha a launch vehicle should use during powered flight, when the accelerometer is reading thrust plus gravity and is therefore useless. Then think about what it should use during coast, when the accelerometer is honest again. Real guidance computers change alpha in flight for exactly this reason. Your answer goes in the lab report."
+    },
+    {
+     "t": "h",
+     "text": "The Magnetometer",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "The QMC5883L measures the Earth's magnetic field in three axes and converts it to an azimuth: heading from 0 to 360 degrees, where 0 is magnetic north. This is a separate question from tilt. Attitude tells you how the vehicle is oriented relative to gravity; heading tells you which way it is pointing across the ground. A launch azimuth is a heading, and getting it wrong puts the vehicle over the wrong piece of the planet."
+    },
+    {
+     "t": "p",
+     "text": "A launch azimuth is not a free choice, as orbital mechanics fixes it. For a desired orbit of inclination i, launched from a pad at latitude φ, the heading that inserts the vehicle directly into that orbital plane is:"
+    },
+    {
+     "t": "p",
+     "text": "**sin β = cos i / cos φ** *(don’t worry to much about this)*"
+    },
+    {
+     "t": "p",
+     "text": "with β measured clockwise from north. This is the same spherical geometry that puts every crewed launch out of Florida on a 45° heading. You will compute the intercept azimuth for this mission at the Part 2 checkpoint and then point the vehicle at it using the display you are about to build."
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Flight test reality",
+     "text": "Magnetometers are easily fooled. Motors, speakers, laptop lids, steel table frames and the current flowing through your own board all bend the local field. If your heading swings wildly or refuses to settle, move away from metal and try again. If a sensor is unresponsive or reports impossible values, document it: what you expected, what you got, what the failure looks like in the data. Report it to the ground station. That is the job."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-pre-flight-guidance-sensor-check",
+   "title": "Part 0 — Pre-Flight: Guidance Sensor Check",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Create a separate test sketch called imu_test. This one is disposable; you will not build the lab in it."
+    },
+    {
+     "t": "h",
+     "text": "Task 0.1: Create imu_test.ino",
+     "lv": 3
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Arduino_LSM6DSOX.h>",
+      "#include <QMC5883LCompass.h>",
+      "",
+      "QMC5883LCompass compass;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  while (!Serial && millis() < 1000);  [[ask:a1|What is this line doing?]]",
+      "",
+      "  if (!IMU.begin()) {",
+      "    Serial.println(\"IMU FAILED TO INITIALIZE\");",
+      "    while (1);",
+      "  }",
+      "  compass.init(); // Change values below after calibration",
+      "  compass.setCalibrationOffsets(1299.00, -672.00, -175.00);",
+      "  compass.setCalibrationScales(0.81, 0.92, 1.49);",
+      "  Serial.println(\"Guidance sensors online\");",
+      "}",
+      "",
+      "void loop() {",
+      "  data_type ax, ay, az;  [[ask:a2|Should data_type be int or float? Why?]]",
+      "  float gx, gy, gz;",
+      "",
+      "  if (IMU.accelerationAvailable() && IMU.gyroscopeAvailable()) {",
+      "    IMU.readAcceleration(ax, ay, az);   // g",
+      "    IMU.readGyroscope(gx, gy, gz);      // deg/s",
+      "",
+      "    Serial.print(\"A: \");",
+      "    Serial.print(ax, 2); Serial.print(\" \");",
+      "    Serial.print(ay, 2); Serial.print(\" \");",
+      "    Serial.print(az, 2);",
+      "    Serial.print(\"   G: \");",
+      "    Serial.print(gx, 1); Serial.print(\" \");",
+      "    Serial.print(gy, 1); Serial.print(\" \");",
+      "    Serial.println(gz, 1);",
+      "  }",
+      "",
+      "  compass.read();",
+      "  Serial.print(\"Azimuth: \");",
+      "  Serial.println(compass.getAzimuth());",
+      "",
+      "  delay(300);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload and open the Serial Monitor at 115200 baud. Lay the board flat. One accelerometer axis should read close to 1.00, and the remaining two close to 0.00. All three gyroscope values should sit near zero while the board is still. Now rotate the board around a different axis each time and watch which gyro axis responds."
+    },
+    {
+     "t": "p",
+     "text": "Turn the board slowly through a full circle on the bench and watch the azimuth. It should sweep 0 to 360 and come back to where it started."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Gravity is a vector",
+     "text": "Show your instructor the board flat with one accelerometer axis near 1 g and the other two near 0, the gyroscope near zero at rest and responding when you rotate it, and the azimuth sweeping through a full turn. Write down which accelerometer axis reads 1 g when flat; you need it in Part 1.\n\n**Calculate before you measure.** Tilt the board to roughly 30 degrees about that axis. Predict the two in-plane readings from the geometry first: one component goes as sin 30° and the other as cos 30°. Write both predictions down, then read the actual values and compute the magnitude √(ax² + az²).\n\n**Answer at sign off.** Both components changed when you tilted the board, but the magnitude did not. Why must it stay at 1 g for every tilt angle, and what would it mean about the vehicle if your guidance computer ever read 1.4 g?"
+    }
+   ],
+   "lead": "Before you fuse anything, confirm both sensors are talking."
+  },
+  {
+   "id": "part-1-two-answers-to-the-same-question",
+   "title": "Part 1 — Two Answers to the Same Question",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Close imu_test. Create a new sketch called lab6_guidance. This is your main sketch for the rest of the lab."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.1: Setup",
+     "lv": 3
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Arduino_LSM6DSOX.h>",
+      "#include <QMC5883LCompass.h>",
+      "#include <SPI.h>  [[ask:a3|Why do you need this library? Try commenting this line: compiles?]]",
+      "#include <Adafruit_GFX.h>",
+      "#include <Adafruit_ST7789.h>",
+      "",
+      "// --- TFT Display Pins ---",
+      "#define TFT_CS   4",
+      "#define TFT_RST  17",
+      "#define TFT_DC   3",
+      "",
+      "Adafruit_ST7789 tft = Adafruit_ST7789(TFT_CS, TFT_DC, TFT_RST);",
+      "QMC5883LCompass compass;",
+      "",
+      "// --- Attitude state: theta is the angle about the y-axis ---",
+      "float theta_a = 0.0;    // pitch from accelerometer (degrees)",
+      "float theta_g = 0.0;    // pitch from gyroscope integration (degrees)",
+      "float theta   = 0.0;    // fused pitch (degrees)",
+      "float alpha   = 0.02;   // filter blend coefficient",
+      "",
+      "// --- Timing ---",
+      "unsigned long lastTime  = 0;",
+      "unsigned long lastPrint = 0;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  while (!Serial && millis() < 1000);",
+      "",
+      "  if (!IMU.begin()) {",
+      "    Serial.println(\"IMU FAILED\");",
+      "    while (1);",
+      "  }",
+      "  compass.init();",
+      "",
+      "  tft.init(135, 240);",
+      "  tft.setRotation(1);",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "  tft.setTextSize(2);",
+      "  tft.setTextColor(ST77XX_CYAN);",
+      "  tft.setCursor(10, 40);",
+      "  tft.println(\"GUIDANCE ONLINE\");",
+      "  delay(3000);",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "",
+      "  lastTime = millis();",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Compile, update, and customize your TFT print to your own message."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.2: The accelerometer answer",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Get pitch from the gravity vector. Add this in `loop()`:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  unsigned long now = millis();",
+      "  float dt = (now - lastTime) / 1000.0;   // seconds since last loop",
+      "  lastTime = now;",
+      "  float ax, ay, az;",
+      "  float gx, gy, gz;",
+      "",
+      "  if (IMU.accelerationAvailable() && IMU.gyroscopeAvailable()) {",
+      "    IMU.readAcceleration(ax, ay, az);",
+      "    IMU.readGyroscope(gx, gy, gz);",
+      "",
+      "    // --- Answer 1: accelerometer ---",
+      "    theta_a = atan2(ax, az) * 180.0 / PI;  [[ask:a4|why atan2 and not atan?]]",
+      "  }",
+      "",
+      "  // --- Telemetry once per second ---",
+      "  if (now - lastPrint >= 1000) {",
+      "    lastPrint = now;",
+      "    Serial.print(\"theta_a: \");  [[ask:a5|What’s the difference between \"theta_a: \" and theta_a?]]",
+      "    Serial.println(theta_a, 1);  [[ask:a6|What’s the reason of that 1?]]",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Hold the board level, then tilt it slowly; the angle should track your tilt. Now set it down and leave it perfectly still and keep watching. It wanders by a degree or two with nothing moving at all. Tap the bench and it jumps. That is your accelerometer noise problem, in one number, on a bench that is not even accelerating (or it shouldn’t!)."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.3: The gyroscope answer",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Now the other one. Add this immediately after the `theta_a` line, inside the same `if` block:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "    // --- Answer 2: gyroscope integration ---",
+      "    theta_g = theta_g + [[gap:g1|theta_g = theta_g + ▢ * dt; (gx, gy or gz?)]] * dt;   // gx, gy or gz?"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "That is the whole gyroscope estimate! rate multiplied by elapsed time, accumulated forever. The blank is the axis, and only you can fill it in. Part 0 told you which accelerometer axis reads 1 g when the board is flat; the correct gyroscope axis is the one that responds when you rotate the board in the same plane that atan2(ax, az) measures. Rotate the board and watch which gyro channel moves and use that one. Get it wrong and the angle will run the wrong way, which is itself a useful thing to see once."
+    },
+    {
+     "t": "p",
+     "text": "Upload the telemetry:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "    Serial.print(\"theta_a: \");",
+      "    Serial.print(theta_a, 1);",
+      "    Serial.print(\"   theta_g: \");",
+      "    Serial.println(theta_g, 1);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload the code, and leave the board completely still; watch both numbers for a full minute. The accelerometer angle jitters around a stable value. The gyroscope angle is smooth but goes steadily away from where it started."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "Two independent measurements of the same physical quantity, each failing in exactly the way the other does not. This is the central problem of guidance, and it is not specific to microcontrollers: GPS plus inertial, radar plus optical, barometric plus satellite altitude. Two flawed sensors, opposite failures, one truth underneath. You are now looking at the problem that inertial navigation was invented to solve."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Two broken answers",
+     "text": "Show your instructor both estimates streaming. Demonstrate the accelerometer noise by tapping the bench, and the gyroscope drift by leaving the board perfectly still for a full minute.\n\n**Measure your own hardware.** Record theta_g the moment the run starts and again 60 seconds later. Compute the drift rate in degrees per second: rate = (θ at 60 s − θ at 0 s) / 60. That number belongs to your board, not to the datasheet.\n\n**Now fly it.** A sounding rocket burns for 90 seconds, and the guidance solution stays valid only while attitude error is inside ±5 degrees. Multiply your measured drift rate by 90 seconds. Does gyroscope-only guidance survive the burn on your hardware? Bring the number.\n\n**Answer at sign off.** Your accelerometer is noisier than your gyroscope sample for sample, and yet the accelerometer is the one that passes this test. Why does random noise behave differently from a constant bias once you start integrating?"
+    }
+   ],
+   "lead": "Measure the pitch twice. Watch both answers fail."
+  },
+  {
+   "id": "part-2-fuse-them",
+   "title": "Part 2 — Fuse Them",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 2.1: Apply the complementary filter",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "One line, after your two estimates, inside the same `if` block:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "    // --- Fusion: complementary filter ---",
+      "    theta = alpha * [[gap:g2|theta = alpha * ▢  + (1.0 - alpha) * ▢;]]  + (1.0 - alpha) * [[gap:g3|theta = alpha * ▢  + (1.0 - alpha) * ▢;]];   "
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Translate the equation from the Background into those two blanks. There are two versions that look almost identical and both compile, but only one of them stops drifting. Once you have it right, the accelerometer correction is folded back in on every single loop, and the error gets a smaller chance to accumulate since the accelerometer correction is folded back in every single loop."
+    },
+    {
+     "t": "p",
+     "text": "Add the fused angle to your telemetry:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "    Serial.print(\"   theta: \");",
+      "    Serial.println(theta, 1);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload and leave the board still: the fused angle holds steady, without the accelerometer's jitter. Tilt it quickly: it responds immediately, without lagging. Leave it running for several minutes: it does not drift (or drift lesser). Two broken sensors, one good answer."
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Tune it yourself",
+     "text": "Set alpha to 0.5, upload, and tilt the board. The angle is visibly noisy, because you are now leaning on the accelerometer. Set it to 1.0 and leave the board still for two minutes: pure gyroscope, and it walks away. Try 0.15 and 0.85. Record what you see at each value; the lab report asks which you chose and why."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "What alpha buys you",
+     "text": "Show your instructor the fused angle holding steady while the board sits still and responding immediately when you tilt it. Report the three alpha values you ran and one sentence of observed behavior for each.\n\n**Collapse the equation.** On paper, set α = 1.0 in your filter line and simplify it by hand. Write down the single line of code it becomes. Do the same for α = 0.0. Both answers are lines you already wrote earlier in this lab."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.2: The attitude indicator",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Numbers on a serial port are not a guidance display. Put the angle on the screen as a moving marker; the way an attitude indicator works. Add this at the end of your `loop()`, outside the sensor block:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  // --- Attitude indicator (remember from math: y = mx + b) ---",
+      "  // Map -45..+45 degrees onto screen X (0..239)",
+      "  float clamped = constrain(theta, -45.0, 45.0);  [[ask:a7|What is this doing?]]",
+      "  int x = [[gap:g4|int x = ▢; (Convert -90..90 to 0..239)]];   // Convert -90..90 to 0..239",
+      "  int y = 67;   // vertical center of a 135-pixel screen",
+      "",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "",
+      "  // Vertical reference: where the nose should be",
+      "  tft.drawFastVLine(120, 30, 75, ST77XX_YELLOW);",
+      "",
+      "  // Attitude marker",
+      "  tft.fillCircle(x, y, 6, ST77XX_GREEN);",
+      "",
+      "  // Numeric readout",
+      "  tft.setTextSize(2);",
+      "  tft.setTextColor(ST77XX_CYAN);",
+      "  tft.setCursor(5, 5);",
+      "  tft.print(\"PITCH \");",
+      "  tft.print(theta, 0);",
+      "",
+      "  delay(20);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload, tilt the board and see the marker slide across the screen in real time. Bring it level and the marker returns to the reference line. That is an attitude indicator, and it is the display a guidance computer would be driving the engine gimbals from."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.3: Launch azimuth",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Attitude tells you orientation relative to gravity, but heading tells you which way the nose points across the round. Add the magnetometer read just before your display code:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  compass.read();",
+      "  int azimuth = compass.getAzimuth();   // 0-360 degrees"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "And put it on the display, below the pitch readout:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  tft.setTextColor(ST77XX_YELLOW);",
+      "  tft.setCursor(5, 110);",
+      "  tft.print(\"AZ \");",
+      "  tft.print(azimuth);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload and rotate the board flat on the bench: the azimuth changes while the pitch marker stays centered. Tilt it without turning: the marker moves while the azimuth holds."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A working inertial guidance display: attitude from fused inertial sensors, and heading from the magnetometer, both updating in real time. This is the same function, and largely the same algorithm, running in a sounding rocket avionics bay, a quadcopter flight controller and the attitude indicator in a light aircraft panel. Your vehicle now knows which way is up and which way it is pointing."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Guidance unit online",
+     "text": "Show your instructor: tilt the board and the marker tracks it smoothly with no drift over several minutes; rotate the board and the azimuth responds while the pitch marker stays centered.\n\n**Compute the intercept azimuth.** The interceptor must be inserted into a transfer orbit of inclination i = 51.6°, and the pad sits at latitude φ = 28.5° north. Use the relation: sin β = cos i / cos φ. Work β out to the nearest degree.\n\n**Point the vehicle.** Rotate your board until the AZ readout on your own display matches the β you calculated and hold it there. That heading is the difference between an intercept and a very expensive flyby."
+    }
+   ],
+   "lead": "Two wrong answers, correctly combined, make one right answer."
+  },
+  {
+   "id": "part-3-make-it-yours",
+   "title": "Part 3 — Make It Yours",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Each of the following is worth **+3 points**. Attempt as many as you like. Each needs a brief written explanation in your lab report describing what you did and what you observed. Test new hardware in a separate sketch first, then integrate into lab6_guidance once it works."
+    },
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "Second axis",
+       "text": "Run a second filter on the other axis (x-axis) using atan2(ay, az) and gx. Move the marker into two dimensions instead of one. Now the display responds to tilt in any direction, like a real attitude ball."
+      },
+      {
+       "id": "B",
+       "label": "Alpha sweep with data",
+       "text": "Print theta_a, theta_g and theta as comma-separated values, run the board still for one minute at three different alpha values, paste each capture into a spreadsheet or MATLAB, and plot all three traces together. The drift and the noise become obvious the moment you see them on the same axes."
+      },
+      {
+       "id": "C",
+       "label": "Artificial horizon",
+       "text": "Replace the marker with a horizon line that rotates with the angle. Sky above, ground below, line tilting as you roll the board. This is what the pilot looks at."
+      },
+      {
+       "id": "D",
+       "label": "Tumble alarm",
+       "text": "Sound the buzzer on pin D2 when the angular rate exceeds a threshold you choose, or when pitch exceeds a safe envelope. Different tones for different severities. This is a range safety function."
+      },
+      {
+       "id": "E",
+       "label": "Magnetic interference survey",
+       "text": "Take azimuth readings next to a laptop charger, a steel table leg, and a phone. Record how far each pulls the heading. Which sources matter most, and what would that mean for where you mount a magnetometer on an airframe?"
+      },
+      {
+       "id": "F",
+       "label": "SD card logging (ask for a card)",
+       "text": "Log timestamped attitude data to a microSD card instead of the serial port. Ask your instructor for a card; the logging handout is in Canvas. Filenames are limited to 8 characters plus a 3-character extension, and not every card in the lab is reliable; dealing with that is part of the exercise."
+      }
+     ]
+    },
+    {
+     "t": "check",
+     "id": "c5",
+     "name": "Sign the vehicle out",
+     "text": "Show your instructor your extended guidance unit running. Explain one extension you added and what it taught you about the sensors."
+    }
+   ],
+   "lead": "The guidance unit works. Now push it further."
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "A gyroscope has a constant bias error of 0.5 degrees per second. How far off is your estimate after 10 seconds? After 2 minutes? Explain why the accelerometer does not accumulate error this way."
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "You measured the pitch angle in two different ways and got two different answers. Describe the specific failure mode of each sensor and explain why combining them gives a better estimate than either one alone."
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "Report what you observed at three different alpha values. Which did you settle on and what tradeoff did you accept?"
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "A powered launch vehicle is accelerating several g, so its accelerometer reads thrust plus gravity and its tilt estimate is worthless. What alpha should the guidance computer use during the burn, and what should it use during coast? Why?"
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Include your complete lab6_guidance code, with a comment on the filter line explaining what each term contributes. Describe sensor fusion in your own words and name one aerospace application.",
+     "mono": true
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both team members' names must be on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "IMU.begin()",
+       "Initializes the LSM6DSOX. Returns false if the sensor does not respond."
+      ],
+      [
+       "IMU.accelerationAvailable()",
+       "True when a new accelerometer sample is ready."
+      ],
+      [
+       "IMU.readAcceleration(x,y,z)",
+       "Reads three-axis acceleration in g."
+      ],
+      [
+       "IMU.readGyroscope(x,y,z)",
+       "Reads three-axis angular rate in degrees per second."
+      ],
+      [
+       "compass.init()",
+       "Initializes the QMC5883L magnetometer."
+      ],
+      [
+       "compass.read()",
+       "Takes a magnetometer sample. Call before getAzimuth()."
+      ],
+      [
+       "compass.getAzimuth()",
+       "Returns magnetic heading, 0 to 360 degrees."
+      ],
+      [
+       "atan2(y, x)",
+       "Vector to angle, correct in all four quadrants. Returns radians."
+      ],
+      [
+       "angle * 180.0 / PI",
+       "Radians to degrees."
+      ],
+      [
+       "theta_g += rate * dt",
+       "Integration: angular rate accumulated into an angle."
+      ],
+      [
+       "Complementary filter",
+       "θ = α(θ + ωΔt) + (1−α)θ_accel. Fuses two flawed estimates."
+      ],
+      [
+       "Alpha (α)",
+       "Blend coefficient. High trusts the gyro, low trusts the accelerometer."
+      ],
+      [
+       "constrain(val, min, max)",
+       "Clamps a value into a range before mapping it to the screen."
+      ],
+      [
+       "sin β = cos i / cos φ",
+       "Launch azimuth β for target inclination i from pad latitude φ, measured clockwise from north."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "Last week your vehicle learned to read the world outside: temperature, light, throttle, all through the ADC pipeline. This week it learned to read itself. Two sensors that cannot be trusted individually, fused by one line of algebra into an attitude solution could produce neither alone: noisy but honest, smooth but drifting, and together stable and almost true. That is inertial guidance, and it is the reason a rocket flies a trajectory instead of a tumble. Next week you take these signals apart and hunt for the events hidden inside them."
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries"
+}

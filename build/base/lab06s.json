@@ -1,0 +1,216 @@
+{
+ "id": "lab06s",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 6 Side Quest: Flight Recorder",
+ "subtitle": "Salvage — The Card Is the Only Witness",
+ "libraries": "Arduino_LSM6DSOX, QMC5883LCompass (by MPrograms), SD (bundled with the IDE). Ask your instructor for a loaner microSD card. Lab PCs reset nightly, so reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "The burn worked. Forty seconds in the vehicle stopped talking, and it came down on a planet nobody has surveyed: no beacons, no charts, nothing listening. You walked to the wreck. The airframe is scrap and the radio is gone, but the microSD card in the avionics bay was writing at 20 Hz the whole way down and it still reads. Nobody watched this flight. The card is the only witness to what your filter actually did."
+    },
+    {
+     "t": "p",
+     "text": "*Worth +3 points. Not required, and not assumed to work.*"
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "The display and the card share one SPI bus, and a chip select that has not been configured as an output is floating rather than high. Initialize the display with the card select still floating and the card latches into a state it will not leave, so SD.begin() fails only when the display is connected. Park both selects high before anything else runs; that is the first two lines of setup(). This sketch replaces your display code, so save lab6_guidance and start a new sketch called lab6_logger."
+    }
+   ]
+  },
+  {
+   "id": "part-1-build-the-recorder",
+   "title": "Part 1 — Build the Recorder",
+   "blocks": [
+    {
+     "t": "code",
+     "code": [
+      "#include <Arduino_LSM6DSOX.h>",
+      "#include <QMC5883LCompass.h>",
+      "#include <SPI.h>",
+      "#include <SD.h>",
+      "",
+      "#define TFT_CS  4                           // display select: parked, unused here",
+      "#define SD_CS   7                           // SD card select",
+      "const unsigned long LOG_INTERVAL = 50;      // ms between rows (20 Hz)",
+      "const unsigned long LOG_DURATION = 30000;   // ms of logging (30 seconds)",
+      "const char* LOG_NAME = \"ATT01.CSV\";         // 8.3 name: 8 chars max, 3 char extension",
+      "",
+      "QMC5883LCompass compass;",
+      "File logFile;",
+      "bool sdOK = false, logDone = false;",
+      "",
+      "float theta_a = 0.0;    // accelerometer only",
+      "float theta_g = 0.0;    // gyroscope only, drifts",
+      "float theta   = 0.0;    // fused",
+      "float alpha   = 0.98;   // the value you settled on in the main lab",
+      "unsigned long lastTime = 0, lastLog = 0, lastFlush = 0, startTime = 0;",
+      "",
+      "void setup() {",
+      "  pinMode(TFT_CS, OUTPUT);  digitalWrite(TFT_CS, HIGH);   // park BOTH selects",
+      "  pinMode(SD_CS,  OUTPUT);  digitalWrite(SD_CS,  HIGH);   // before anything else",
+      "",
+      "  Serial.begin(115200);",
+      "  while (!Serial && millis() < 1000);",
+      "  if (!IMU.begin()) { Serial.println(\"IMU FAILED\"); while (1); }",
+      "  compass.init();",
+      "",
+      "  if (SD.begin(SD_CS)) {",
+      "    SD.remove(LOG_NAME);                    // fresh file every run",
+      "    logFile = SD.open(LOG_NAME, FILE_WRITE);",
+      "    if (logFile) {",
+      "      logFile.println(\"t_ms,ax,az,gy,theta_a,theta_g,theta,azimuth\");",
+      "      sdOK = true;",
+      "      Serial.println(\"recorder armed\");",
+      "    }",
+      "  } else {",
+      "    Serial.println(\"NO CARD - attitude continues, nothing recorded\");",
+      "  }",
+      "",
+      "  startTime = millis();",
+      "  lastTime  = millis();   // seed dt so the first step is not garbage",
+      "}",
+      "void loop() {",
+      "  unsigned long now = millis();",
+      "  float ax, ay, az, gx, gy, gz;",
+      "",
+      "  if (IMU.accelerationAvailable() && IMU.gyroscopeAvailable()) {",
+      "    IMU.readAcceleration(ax, ay, az);",
+      "    IMU.readGyroscope(gx, gy, gz);",
+      "    float dt = (now - lastTime) / 1000.0;",
+      "    lastTime = now;",
+      "",
+      "    theta_a = atan2(ax, az) * 180.0 / PI;",
+      "    theta_g = theta_g + gy * dt;",
+      "    theta   = alpha * (theta + gy * dt) + (1.0 - alpha) * theta_a;",
+      "",
+      "    compass.read();",
+      "    int azimuth = compass.getAzimuth();",
+      "",
+      "    if (sdOK && !logDone && (now - lastLog >= LOG_INTERVAL)) {",
+      "      lastLog = now;",
+      "      logFile.print(now - startTime); logFile.print(\",\");",
+      "      logFile.print(ax, 4);      logFile.print(\",\");",
+      "      logFile.print(az, 4);      logFile.print(\",\");",
+      "      logFile.print(gy, 3);      logFile.print(\",\");",
+      "      logFile.print(theta_a, 3); logFile.print(\",\");",
+      "      logFile.print(theta_g, 3); logFile.print(\",\");",
+      "      logFile.print(theta, 3);   logFile.print(\",\");",
+      "      logFile.println(azimuth);",
+      "      if (now - lastFlush >= 1000) { lastFlush = now; logFile.flush(); }",
+      "    }",
+      "  }",
+      "",
+      "  if (sdOK && !logDone && (now - startTime >= LOG_DURATION)) {",
+      "    logFile.close();  logDone = true;",
+      "    Serial.println(\"LOG COMPLETE - safe to remove card\");",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Three details are deliberate. The write sits inside the sensor block, because ax and az are declared fresh every pass and logging them from outside records stack garbage on the passes with no new sample. A dead card sets a flag instead of halting, because losing the recorder is not a reason to lose the attitude solution. And the flush every second means an unplugged cable costs you one second of data instead of all of it."
+    }
+   ],
+   "lead": "Log the three estimates you already built, faster than the radio could talk."
+  },
+  {
+   "id": "part-2-read-the-card",
+   "title": "Part 2 — Read the Card",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "A USB card reader is the easy path; ask at the bench. If none is free, run this as a separate sketch and copy the output out of the Serial Monitor into a file named ATT01.csv on your own machine."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <SPI.h>",
+      "#include <SD.h>",
+      "",
+      "void setup() {",
+      "  pinMode(4, OUTPUT); digitalWrite(4, HIGH);      // park the display",
+      "  pinMode(7, OUTPUT); digitalWrite(7, HIGH);      // park the card",
+      "  Serial.begin(115200);",
+      "  while (!Serial && millis() < 3000);",
+      "  if (!SD.begin(7)) { Serial.println(\"no card\"); while (1); }",
+      "  File f = SD.open(\"ATT01.CSV\", FILE_READ);",
+      "  while (f.available()) Serial.write(f.read());",
+      "  f.close();",
+      "}",
+      "void loop() { }"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Python (Option 1)",
+     "lv": 3
+    },
+    {
+     "t": "code",
+     "code": [
+      "import numpy as np, pandas as pd, matplotlib.pyplot as plt",
+      "",
+      "d = pd.read_csv(\"ATT01.csv\")",
+      "t = d[\"t_ms\"] / 1000.0",
+      "",
+      "plt.figure(figsize=(10, 5))",
+      "plt.plot(t, d[\"theta_a\"], lw=0.8, alpha=0.7, label=\"accelerometer only\")",
+      "plt.plot(t, d[\"theta_g\"], lw=1.4, label=\"gyroscope only\")",
+      "plt.plot(t, d[\"theta\"],   lw=1.8, label=\"fused\")",
+      "plt.xlabel(\"time (s)\"); plt.ylabel(\"pitch (deg)\")",
+      "plt.legend(); plt.grid(alpha=0.3); plt.tight_layout()",
+      "plt.savefig(\"attitude.png\", dpi=150); plt.show()",
+      "",
+      "p = np.polyfit(t, d[\"theta_g\"], 1)     # slope of the gyro-only trace",
+      "print(f\"drift rate: {p[0]:.4f} deg/s -> {p[0]*90:.1f} deg over a 90 s burn\")"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "MATLAB (Option 2)",
+     "lv": 3
+    },
+    {
+     "t": "code",
+     "code": [
+      "d = readtable(\"ATT01.csv\");",
+      "t = d.t_ms / 1000;",
+      "",
+      "figure; hold on;",
+      "plot(t, d.theta_a, \"LineWidth\", 0.8);",
+      "plot(t, d.theta_g, \"LineWidth\", 1.4);",
+      "plot(t, d.theta,   \"LineWidth\", 1.8);",
+      "xlabel(\"time (s)\"); ylabel(\"pitch (deg)\"); grid on;",
+      "legend(\"accelerometer only\", \"gyroscope only\", \"fused\");",
+      "",
+      "p = polyfit(t, d.theta_g, 1);          % slope of the gyro-only trace",
+      "fprintf(\"drift rate: %.4f deg/s -> %.1f deg over a 90 s burn\\n\", p(1), p(1)*90);"
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Flight test reality",
+     "text": "The lab cards are loaners and some are old. A card that mounts once and never again, or a file that ends mid-line, has happened here. The SD library also only accepts 8.3 filenames, so ATTITUDE_RUN1.CSV fails silently while ATT01.CSV works. Swap the card, note what it did, and report it."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Read the black box",
+     "text": "Show your instructor the plot with all three traces, and point out where the accelerometer is noisiest and where the gyroscope has walked the furthest.\n\n**Compare two numbers.** Your script printed a drift rate fitted across every sample in the run. At the Part 1 checkpoint in the main lab you computed one by hand from two readings sixty seconds apart. Put both side by side.\n\n**Answer at sign off.** They will not match. Which do you trust more, and why does a fit over roughly 2400 samples behave differently from a difference between two of them?"
+    }
+   ],
+   "lead": "No ground station. No downlink. Just a console and a card."
+  }
+ ],
+ "libraries_label": "Required libraries"
+}

@@ -1,0 +1,609 @@
+{
+ "id": "lab08",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 8: Peak Detection",
+ "subtitle": "Diamond Storm — Telling an Event from a Big Number",
+ "libraries": "Anitracks_ADS7142, PCA95x5 (by hideakitai), Arduino_LSM6DSOX. All three are already familiar from earlier labs — Lab PCs reset nightly, so reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "It began about an hour past local noon, sounding like gravel on a tin roof. The first one you pick up is the size of a fingernail and has opaque edges. Unmistakable! Within ten minutes, you have filled a sample bag with something worth a hundred million dollars."
+    },
+    {
+     "t": "p",
+     "text": "Then, you calculate the mass balance: the ship carries just enough fuel for one transfer, and the hold is already full: beans, bread, flour, pasta, rice, and so on; provisions for forty years, because out here, a calorie is worth more than a shiny stone. The diamonds must stay behind. You can keep one in your pocket, and that is all you are allowed to take with you from the settlement."
+    },
+    {
+     "t": "p",
+     "text": "The issue lies not in what remains, but in the problem posed by falling debris. Any object striking with such force punctures surfaces, and the rover is exposed to the elements with its drill in operation. It is crucial to know when the storm begins, the intensity of the falling material, and when conditions become safe again. The only instrument capable of indicating this is an accelerometer attached to a structure that is simultaneously shaken by the wind, the drill, and the rover's own wheels."
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes to learn to distinguish a diamond from a lump."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "IMPACT DETECTION — STORM MONITORING. The flight computer must maintain a statistical baseline of the specific force signal based on a window of recent samples, with the window length being configurable. An impact is determined to have occurred when an incoming sample deviates from this baseline by more than a configurable number of standard deviations; the sign of the deviation determines whether the event is an impact or a release. Samples marked in this manner will update the baseline with reduced weighting, thereby ensuring that one event does not compromise the detector's sensitivity to the next. Positive and negative events will trigger different responses. Detection will remain valid even when the baseline undergoes variations."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand every term in the mission briefing. That is the mission.*"
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Two Numbers That Describe a Pile of Numbers",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "You have fifty readings. *Nobody wants you to look at fifty readings!* (⌐■_■) Statistics replaces a set of numbers with a pair of values ​​that provide most of the necessary information about that set. In this exercise, two are used:"
+    },
+    {
+     "t": "p",
+     "text": "**The mean** is where the set sits. Add everything up, divide by how many there are. You have been doing this since elementary school:"
+    },
+    {
+     "t": "p",
+     "text": "**The standard deviation** is how much the collection disagrees with itself. The recipe (not much more complicated): take each reading, subtract the mean, square the result, average those squares, take the square root:"
+    },
+    {
+     "t": "p",
+     "text": "Three of those steps are worth one sentence each. You subtract the mean because you care about distance from the middle, not about the value. You square because otherwise the readings above the mean and the readings below at the same distance would cancel, and you would get zero every single time. You take the square root at the end to undo the squaring, so the answer comes back in the units of your data: a standard deviation of 0.03 g is 0.03 g, not 0.0009 of something else."
+    },
+    {
+     "t": "p",
+     "text": "And just like that, we’ve covered all the statistics for this lab! If stats has felt like a nightmare in the past, take a deep breath; that was a different monster. You've completely got this part!"
+    },
+    {
+     "t": "h",
+     "text": "Is This Big, or Is This Unusual?",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Here is the question your detector must answer:"
+    },
+    {
+     "t": "p",
+     "text": "**\"Is this reading big?\"** is unanswerable without knowing your sensor, your units, your mounting and what kind of system you have: 1.4 g is enormous on a bench and unremarkable on a drill rig."
+    },
+    {
+     "t": "p",
+     "text": "**\"Is this reading unusual?\"** is answerable, and the answer is a pure number:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "z = (x - mean) / standard_deviation;"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The equivalent question is: how many standard deviations from the middle is this one? A z of 0.5 is ordinary. A z of 4 says this reading sits four times further from the middle than the typical disagreement in your own data, and that does not happen often by accident."
+    },
+    {
+     "t": "p",
+     "text": "The useful part is that z has no units. It behaves identically on millivolts, millimeters and g. Change sensors and your threshold does not have to move."
+    },
+    {
+     "t": "h",
+     "text": "A Mean That Forgets",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "One problem remains: a mean taken over all of history cannot follow a baseline that moves."
+    },
+    {
+     "t": "p",
+     "text": "Tilt the board and one accelerometer axis reads differently from now on. Nothing broke and nothing hit it; the world simply changed. A lifetime means spend the rest of the session slowly catching up, calling ordinary readings unusual the whole way there."
+    },
+    {
+     "t": "p",
+     "text": "The solution: use a moving average! This is, consider only the mean of the last N samples, which is recomputed every time a new one arrives, with old data falling out the back. N is the memory buffer size of your detector, and choosing it is a trade you have already made once before."
+    },
+    {
+     "t": "p",
+     "text": "**N large:** a smooth, stable baseline that is too slow to acknowledge real change."
+    },
+    {
+     "t": "p",
+     "text": "**N small:** a baseline that follows the signal closely, which unfortunately includes following the events you are trying to catch."
+    },
+    {
+     "t": "p",
+     "text": "With N = 4, a window sliding along the samples 3, 4, 3, 5, 15, 4, 3 gives means of 3.75, then 6.75, then 6.75, then 6.75. Notice what one large sample did to three consecutive baselines, and that stayed in the average for the next samples and then vanished completely. That is the memory."
+    },
+    {
+     "t": "p",
+     "text": "This is the same trade as alpha in Lab 6, but here the parameter is called **LAG**."
+    },
+    {
+     "t": "h",
+     "text": "The Detector, in Four Sentences",
+     "lv": 2
+    },
+    {
+     "t": "list",
+     "items": [
+      "Keep the last **LAG** samples, along with their mean and standard deviation.",
+      "When a new sample arrives, compute its z value against that window.",
+      "If the z value exceeds a given **THRESHOLD**, declare an event: +1 if the sample sits above the mean, and −1 if below.",
+      "Either way, put a value into the window and move on."
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Step 4 hides the clever part, which is called **INFLUENCE**."
+    },
+    {
+     "t": "p",
+     "text": "If a detected peak enters the window directly, the mean shifts toward it while the standard deviation increases significantly. The detector has effectively gone “deaf” at the very moment it found something. A second impact, half a second later, will not exceed the threshold, as the first impact has raised the bar."
+    },
+    {
+     "t": "p",
+     "text": "So, when a sample x is flagged, only a fraction of it is allowed into the window:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "entry = INFLUENCE * x + (1 - INFLUENCE) * previous_entry"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**INFLUENCE = 0** means detected events never touch the baseline at all. The detector stays maximally sensitive; but if the signal has genuinely moved to a new level, it will keep declaring events forever, because the baseline never follows it there."
+    },
+    {
+     "t": "p",
+     "text": "**INFLUENCE = 1** means every sample updates the baseline equally, events included. The detector tracks real level changes quickly and goes deaf for a while after every event it finds."
+    },
+    {
+     "t": "h",
+     "text": "With a number between 0 and 1, a question arises that has no universally correct answer: is this new value transforming the world, or is it an event superimposed on a world that has not changed?",
+     "lv": 2
+    },
+    {
+     "t": "h",
+     "text": "A Note on the Library",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "There is an excellent Arduino library that does all this, but you aren't going to install it (T~T). The algorithm consists of twenty-five lines, you performed the calculations by hand ten minutes ago, and the three parameters form the very essence of the exercise; if they were simply handed to you as configuration options in someone else's code, you would end up tweaking numbers you don't even understand. Implement it yourself once, and the library will become a practical tool rather than a mystery."
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Try this experiment",
+     "text": "Set a fixed trigger level for a horizontally positioned board, then slowly tilt it without touching anything else. The axis reading changes, and the alarm either sounds continuously or never sounds again; even though not a single diamond has fallen onto it. Everything in this laboratory is designed so that detection relies on the local baseline rather than a pre-selected value. You must include the response in the lab report."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Background",
+     "text": "No calculator and no hardware. Answer the questions below before you write any code:\n\n**(a)** Why can a detector not decide whether a new reading is unusual by looking at that reading alone?\n\n**(b)** What are the units of z, and what does that buy you when you change sensors?\n\n**(c)** Your window holds 50 samples taken every 10 ms. How much history is that, in seconds?\n\n**(d)** Assume the signal shifts permanently to a new level. Your detector now fires continuously and never stops. Which parameter is wrong, and which way would you move it?\n\n**(e)** Your detector picks up the first event, but fails to detect a second one, half a second later. Which parameter is incorrect, and in which way would you adjust it?\n\n**Answer at sign off.** Parts (d) and (e) are the same parameter pulled in opposite directions. Explain why one number must serve both cases, and what that tells you about tuning anything."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-run-the-numbers",
+   "title": "Part 0 — Run the Numbers",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Your baseline window holds these eight samples (from left to right):"
+    },
+    {
+     "t": "code",
+     "code": [
+      "4,  5,  6,  5,  4,  6,  5,  5"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**(a)** Compute the mean of the window."
+    },
+    {
+     "t": "p",
+     "text": "**(b)** Compute the standard deviation. Show the squared deviations; you will need them again."
+    },
+    {
+     "t": "p",
+     "text": "**(c)** A new sample arrives with a value of 8. Compute its z. Would it be declared an event at THRESHOLD 4? At THRESHOLD 5?"
+    },
+    {
+     "t": "p",
+     "text": "**(d)** Now the influence question for THRESHOLD 4. With INFLUENCE = 0 the window is unchanged. With INFLUENCE = 1 the sample 8 enters the window and the oldest sample falls out. Write down the new window and compute its mean and standard deviation."
+    },
+    {
+     "t": "p",
+     "text": "**(e)** A second sample of 8 arrives immediately. Compute its z against each of the two windows from (d). At THRESHOLD 4, which detector still sees the second diamond?"
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Paper before power",
+     "text": "Show your instructor all five answers before you open the IDE.\n\n**The number that matter is (e).** Two detectors, identical except for one parameter, are handed the same second sample and disagree about whether it happened. Which one is right?\n\n**Answer at sign off.** Which of those two detectors would you want on the rover during a hailstorm, and which would you want monitoring a slow pressure change in the habitat? Explain using your own numbers."
+    }
+   ],
+   "lead": "Do it on paper once and the code stops being mysterious."
+  },
+  {
+   "id": "part-1-build-the-detector",
+   "title": "Part 1 — Build the Detector",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Create a sketch called storm_detect. Start with the potentiometer as your signal, because it is the only sensor in the lab where you get to decide exactly what the data does."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#define LAG        50      // samples held in the baseline window",
+      "#define THRESHOLD  4.0     // standard deviations before we call it an event",
+      "#define INFLUENCE  0.05    // how much a flagged sample updates the baseline",
+      "",
+      "float window[LAG];",
+      "int   idx = 0, count = 0;  // Be careful with divisions by zero!",
+      "float lastEntry = 0;",
+      "",
+      "int detect(float x) {",
+      "    if (count == 0) {                    // Nothing to compare against yet",
+      "      window[idx] = x;",
+      "      lastEntry = x;",
+      "      idx = (idx + 1) % LAG;",
+      "      count++;                        // There is at least one datum!",
+      "      return 0;",
+      "    }",
+      "",
+      "  float m = 0;                                   // mean of the window",
+      "  for (int i = 0; i < count; i++) m += window[i];",
+      "  m /= count;",
+      "",
+      "  float sq = 0;                                  // sum of squared deviations",
+      "  for (int i = 0; i < count; i++) sq += (window[i] - m) * (window[i] - m);",
+      "  float s = [[gap:g1|float s = ▢;]];                                ",
+      "",
+      "  int   result = 0;",
+      "  float entry  = x;   // If x isn’t an event entry is just x",
+      "  if (count == LAG && s > 0 && fabs(x - m) > THRESHOLD * s) {  [[ask:a1|What’s fabs() doing?]]",
+      "    result = (x > m) ? [[gap:g2|result = (x > m) ? ▢ : ▢;]] : [[gap:g3|result = (x > m) ? ▢ : ▢;]];  [[ask:a2|WHERE 1? WHERE -1?]]",
+      "    entry  = INFLUENCE * x + (1.0 - INFLUENCE) * lastEntry; // entry changed here!",
+      "  }",
+      "",
+      "  lastEntry   = entry;",
+      "  window[idx] = entry;",
+      "  idx = [[gap:g4|idx = ▢; (advance and wrap)]];                             // advance and wrap",
+      "  if (count < LAG) count++;",
+      "  return result;",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "That function recomputes the mean and the standard deviation across all fifty samples on every single call, which sounds wasteful, but is the right choice for now: at 100 Hz on this processor, it costs almost nothing, and it reads like the recipe you did by hand in Part 0. *Optimize it when the clock forces you to, not before!*"
+    },
+    {
+     "t": "p",
+     "text": "The sensor side is the same ADC and expander you have used since Lab 5:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Wire.h>",
+      "#include <PCA95x5.h>",
+      "#include <Anitracks_ADS7142.h>",
+      "",
+      "#define ADC1_ADDR 0x18            // temperature channel and potentiometer",
+      "ADS7142 adc1(ADC1_ADDR);",
+      "PCA9535 muxU31;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "  Wire.begin();",
+      "  muxU31.attach(Wire, 0x20);",
+      "  muxU31.polarity(PCA95x5::Polarity::ORIGINAL_ALL);",
+      "  muxU31.direction(0xFCFF);",
+      "  if (!adc1.begin()) Serial.println(\"ADC1 failed to begin\");",
+      "  Serial.println(\"x, event\");           // header for the Serial Plotter",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Feed it the potentiometer and print both columns:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  uint16_t temp0, pot;",
+      "  adc1.read2Ch(&temp0, &pot);",
+      "  float x = (float)pot / 32768.0 - 1.0;        // 16-bit unsigned to roughly -1..+1",
+      "",
+      "  int event = detect(x);",
+      "",
+      "  Serial.print(x); Serial.print(\",\"); Serial.println(event);",
+      "  delay(10);                                   // 100 samples per second",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Open the Serial Plotter. Turn the potentiometer slowly and nothing fires, because a slow change is what the baseline is for. Flick it and the second column snaps to 1 or −1. The detector ignores what you do slowly and notices what happens suddenly."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "It fires on events, not on values",
+     "text": "Show your instructor a slow sweep of the potentiometer producing no events, and a flick producing one. Show a flick in the other direction producing −1.\n\n**Verify one z by hand.** Print m and s from inside detect() for a few samples. Take one printed sample, its m and its s, and compute z with a calculator. Confirm your code and your arithmetic agree on whether it was an event.\n\n**Answer at sign off.** Turn the potentiometer very slowly from one end to the other and no event is ever declared, even though the reading changed by more than any flick. Explain why, in terms of the window."
+    }
+   ],
+   "lead": "Twenty-five lines. You already did the maths for all of them."
+  },
+  {
+   "id": "part-2-tune-it",
+   "title": "Part 2 — Tune It",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Keep the potentiometer and change one parameter at a time. Record what each does, as you will need a defensible setting in Part 3."
+    },
+    {
+     "t": "p",
+     "text": "**LAG:** Try 10, 50 and 150. Watch what happens to how quickly the baseline forgives a change."
+    },
+    {
+     "t": "p",
+     "text": "**THRESHOLD:** Try 2.0, 4.0 and 8.0. Find the value where your deliberate flicks are always caught and your hand resting on the bench is never caught."
+    },
+    {
+     "t": "p",
+     "text": "**INFLUENCE:** Try 0.0, 0.05 and 1.0. Flick the potentiometer twice in quick succession and watch whether the second flick survives."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "You will defend your settings",
+     "text": "Show your instructor the three-parameter table with one sentence of observed behavior for each value you tried and state the set you are taking into Part 3.\n\n**Compute your detection latency.** Your window holds LAG samples taken every 10 ms. How much history is that in milliseconds? A detector cannot declare an event until the sample has arrived and been compared, so that number is the age of the evidence your alarm is standing on.\n\n**Compute whether you can even see a diamond.** A strike shakes the board for roughly 30 ms. At a 10 ms sample interval, how many samples land inside that event? Now what if you consider 50 ms intervals as in the demo sketch. What happens to the strike in the second case?\n\n**Answer at sign off.** You cannot detect what you did not sample. Given your two numbers above, what is the slowest sample rate this detector can run at and still be honest about a 30 ms impact?"
+    }
+   ],
+   "lead": "Three parameters, three different detectors, one signal."
+  },
+  {
+   "id": "part-3-the-storm",
+   "title": "Part 3 — The Storm",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Replace the potentiometer with the accelerometer. Use a single axis, not the magnitude, but the az value, which drifts when the board tilts, and constitutes exactly the moving baseline that generates the storm. Taps on the table are your diamonds."
+    },
+    {
+     "t": "p",
+     "text": "Add the IMU and the buzzer to what you already have. Everything in `detect()` stays exactly as it is; only the source of x changes, which is the point of writing it as a function."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Arduino_LSM6DSOX.h>",
+      "#define BUZZ_PIN 2",
+      "",
+      "// in setup(), after the lines you already have:",
+      "if (!IMU.begin()) Serial.println(\"IMU failed to begin\");",
+      "long strikes   = 0;",
+      "int  lastEvent = 0;",
+      "",
+      "void loop() {",
+      "  float ax, ay, az;",
+      "  if (IMU.accelerationAvailable()) {",
+      "    IMU.readAcceleration(ax, ay, az);",
+      "    int event = detect(az);",
+      "",
+      "    if (event != lastEvent) {            // act on the change, not on the state",
+      "      if      (event ==  1) { strikes++; tone(BUZZ_PIN, 900, 40); }",
+      "      else if (event == -1) {            tone(BUZZ_PIN, 300, 40); }",
+      "      lastEvent = event;",
+      "    }",
+      "  }",
+      "  delay(10);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "That comparison against lastEvent is not decoration; without it, the buzzer restarts its tone on every pass through `loop()` for as long as the event flag stays set, sounding broken and being the most common complaint about this lab. An event must be a transition, not a condition."
+    },
+    {
+     "t": "p",
+     "text": "Now tilt the board slowly through thirty degrees while tapping the bench every few seconds. The baseline walks with the tilt, but the taps still register. A fixed threshold could not have done both."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A detector capable of withstanding changes in its operating environment. This is what distinguishes an alarm that remains functional from one that ends up being deactivated after two weeks due to constant alerts. Aircraft structural health monitoring, the identification of the first arrival of seismic waves, arrhythmia detection in pacemakers, and earthquake early warning systems — all share the same structure: a dynamic baseline, a relative threshold, and a decision regarding the extent to which an event is permitted to modify that baseline."
+    },
+    {
+     "t": "check",
+     "id": "c5",
+     "name": "It survives a moving baseline",
+     "text": "Show your instructor taps being detected while you slowly tilt the board, with distinct responses to +1 and −1 and a running strike count.\n\n**Prove the fixed threshold fails.** Record the value of az with the plate in a horizontal position and, again, at maximum tilt. These two figures define the range within which your reference value shifts. Now, determine a single, fixed trip level that detects a tap in both positions, without being triggered solely by the tilt; if this is not possible, explain the reasoning behind your conclusion.\n\n**Answer at sign off.** Your detector still fails on one kind of diamond. Describe a real impact it would miss and say which of the three parameters you would change to catch it, and what that change would cost you."
+    }
+   ],
+   "lead": "Now the baseline moves, and it moves while you are trying to work."
+  },
+  {
+   "id": "part-4-make-it-yours",
+   "title": "Part 4 — Make It Yours",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Each of these is worth +3 points. None are required. Each needs a short-written explanation of what you did and what you observed."
+    },
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "Plot the baseline",
+       "text": "Show az, the moving baseline and the threshold band together on the TFT, scrolling, with detected events marked. Seeing the band breath is worth more than any explanation. Of course, you can modify this to make it better."
+      },
+      {
+       "id": "B",
+       "label": "Storm intensity",
+       "text": "Count strikes per ten seconds and display a storm intensity that rises and decays, rather than a raw total that only ever grows."
+      },
+      {
+       "id": "C",
+       "label": "Two detectors, one vote",
+       "text": "Run two detectors on the same signal with different LAG values and flag only events that both agree on. Report on how many false alarms this removes and how many real strikes it costs you."
+      },
+      {
+       "id": "D",
+       "label": "Log the storm",
+       "text": "Log every detected event with a timestamp to an SD card using the recorder from the Lab 6 side quest, then plot the strike times."
+      }
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Flight test reality",
+     "text": "Your bench is not quiet. Somebody closes a drawer, a laptop fan spinning up, a neighbor dropping a screwdriver: all of these are real accelerations, and your detector is right to report them. When you get an event, you did not cause, do not tune it away on reflex. Work out what it was first, because a lot of detector tuning consists of engineers deleting true positives, they found inconvenient."
+    }
+   ]
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "For the window 2, 3, 5, 3, 2, 4, 3, 4: compute the mean and the standard deviation by hand, showing the squared deviations. Then compute the z of an incoming sample of 7. Finally, answer in one sentence why the deviations are squared before they are averaged."
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "Using your own numbers from Part 0(e), explain what INFLUENCE does. State plainly what goes wrong at 0 and what goes wrong at 1 and defend the value you used in Part 3."
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "If you halved LAG, name one thing that improves and one thing that gets worse."
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "Write the single line of code that advances a circular buffer index and wraps it back to zero and explain what happens if you forget the wrap (the `% LAG` operation)."
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Include your annotated Part 3 code. Then, in a short paragraph, explain why a fixed threshold fails on a drifting baseline, and name one real system that would have to solve this problem.",
+     "mono": true
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both names on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "mean = sum / count",
+       "Where the window sits. One number standing in for all of them."
+      ],
+      [
+       "std = sqrt(sum(dev^2)/n)",
+       "How much the window disagrees with itself, in the units of the data."
+      ],
+      [
+       "z = (x - mean) / std",
+       "How unusual a sample is. A pure number, independent of sensor or units."
+      ],
+      [
+       "LAG",
+       "How many recent samples form the baseline. The memory of the detector."
+      ],
+      [
+       "THRESHOLD",
+       "How many standard deviations before a sample is called an event."
+      ],
+      [
+       "INFLUENCE",
+       "How much a flagged sample is allowed to move the baseline. 0 to 1."
+      ],
+      [
+       "Moving average",
+       "A mean over only the last N samples, so the baseline can follow a drifting world."
+      ],
+      [
+       "idx = (idx + 1) % N",
+       "Circular buffer: advance and wrap, so N slots hold the newest N samples forever."
+      ],
+      [
+       "event != lastEvent",
+       "Act on transitions, not on states. Without it, every alarm repeats forever."
+      ],
+      [
+       "tone(pin, freq, ms)",
+       "Sound the buzzer at a frequency for a duration, without blocking."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "The rover can see what is in front of it and it knows which way it is pointing. This week it learned the harder thing: how to decide that something happened. It was not that the figure was high; as any comparison might suggest; but rather that it was surprising, given everything that had been seen recently. Every alarm worth trusting is built on that distinction. The diamonds are still falling, and you are still not allowed to keep them since you have items that are worth more and are much scarcer throughout the universe!"
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries"
+}

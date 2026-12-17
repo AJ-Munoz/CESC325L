@@ -1,0 +1,840 @@
+{
+ "id": "lab04",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 4: Display",
+ "subtitle": "Deep Space Navigation — Asteroid Run",
+ "libraries": "Adafruit_GFX, Adafruit_ST7789, PCA95x5 (by hideakitai), WiFiNINA. Install via Sketch → Include Library → Manage Libraries. Lab PCs reset nightly: reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "You carved a corridor through the asteroid field, and the turrets are cooling down. But the navigation display is still offline; the impact destroyed the rendering firmware. Right now, you're flying blind through deep space: no star chart, no position marker, no collision warning. If another asteroid drifts into your path, you won't see it until it's too late."
+    },
+    {
+     "t": "p",
+     "text": "Rebuild the navigation display from scratch, and render a star field, plot your ship, and survive an asteroid run using nothing but the TFT screen, four buttons, and the buzzer."
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes of fuel. Make it count."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "NAVIGATION DISPLAY RECOVERY — PRIORITY ALPHA. The forward TFT display module (ST7789, 240×135 pixels, SPI bus) requires full firmware reconstruction. Render pipeline: initialize the frame buffer, draw background star field using random pixel distribution, render the ship glyph at variable coordinates controlled by the four-button input array, implement falling obstacle sprites with frame-by-frame position updates using a non-blocking game loop. Collision detection between ship bounding box and obstacle coordinates must trigger an acoustic alarm via the buzzer. Use double-buffered canvas rendering to eliminate frame tearing. All drawing operations must be modularized into discrete functions."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand all instructions in the mission briefing. That is the mission.*"
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "The TFT Display",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Your board has an Adafruit 1.14\" color TFT display (ST7789 chip) with a resolution of 240×135 pixels. It communicates over SPI, which is faster than I2C: fast enough for real-time graphics."
+    },
+    {
+     "t": "p",
+     "text": "**Coordinate system:** origin (0,0) is at the top-left corner. X increases to the right (0–239). Y increases DOWNWARD (0–134). This is standard for computer graphics but opposite to the math convention you're used to (no linear algebra during this lab ( •̀ᴗ•́)و)."
+    },
+    {
+     "t": "p",
+     "text": "**Colors:** 16-bit RGB. Use predefined constants: `ST77XX_BLACK, ST77XX_WHITE, ST77XX_RED, ST77XX_GREEN, ST77XX_BLUE, ST77XX_YELLOW, ST77XX_CYAN, ST77XX_MAGENTA`."
+    },
+    {
+     "t": "h",
+     "text": "Drawing Primitives",
+     "lv": 2
+    },
+    {
+     "t": "table",
+     "head": [
+      "Function",
+      "What it draws"
+     ],
+     "rows": [
+      [
+       "tft.drawPixel(x, y, color)",
+       "A single pixel. Used for stars."
+      ],
+      [
+       "tft.fillCircle(x, y, r, color)",
+       "A filled circle at (x,y) with radius r."
+      ],
+      [
+       "tft.fillRect(x, y, w, h, color)",
+       "A filled rectangle at (x,y) with width w and height h."
+      ],
+      [
+       "tft.fillTriangle(x1,y1,x2,y2,x3,y3,c)",
+       "A filled triangle with three corner points."
+      ],
+      [
+       "tft.fillScreen(color)",
+       "Fills the entire screen. Use for clearing."
+      ],
+      [
+       "tft.setCursor(x, y)",
+       "Sets the text cursor position."
+      ],
+      [
+       "tft.setTextSize(n)",
+       "Sets text size (1=tiny, 2=small, 3=medium)."
+      ],
+      [
+       "tft.setTextColor(color)",
+       "Sets the text color."
+      ],
+      [
+       "tft.print(text) / tft.println(text)",
+       "Prints text at the cursor position."
+      ]
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Canvas Buffering — No Flicker",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Drawing directly to the screen causes visible flicker: the screen clears (black flash) before new content appears. The fix is double buffering using a canvas:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "GFXcanvas16 canvas(240, 135);  // off-screen buffer",
+      "",
+      "// Draw everything to the canvas (invisible)",
+      "canvas.fillScreen(ST77XX_BLACK);",
+      "canvas.fillCircle(x, y, 5, ST77XX_WHITE);",
+      "",
+      "// Send the entire canvas to the screen in one shot (no flicker)",
+      "tft.drawRGBBitmap(0, 0, canvas.getBuffer(), 240, 135);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "All drawing in this lab uses the canvas, not the tft directly. Draw to canvas, then push canvas to screen. One frame, one transfer, zero flicker."
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "Draw to canvas (canvas.fillCircle, canvas.print, etc.), NOT to tft. The only tft call in your game loop should be tft.drawRGBBitmap() at the very end."
+    },
+    {
+     "t": "h",
+     "text": "The Game Loop Pattern",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Every video game, flight simulator, and real-time display follows the same loop:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  readInputs();       // 1. Read buttons",
+      "  updatePositions();  // 2. Move things",
+      "  checkCollisions();  // 3. Did anything hit?",
+      "  drawFrame();        // 4. Render everything",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Four functions, four jobs. This is modular design: each function does one thing. If something breaks, you know exactly where to look. This pattern scales from a 240×135 pixel display to a full flight simulator."
+    },
+    {
+     "t": "h",
+     "text": "Modularization Principle",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "In this lab, you will write separate functions for each job. Your final `loop()` should be short and readable: just function calls. This is how professional embedded software is structured; not one giant `loop()` with 200 lines, but small, testable, reusable functions."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-pre-flight-display-system-check",
+   "title": "Part 0 — Pre-Flight: Display System Check",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Step 0.1: Create a new sketch call it space_navigation",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Initialize the display and button interfaces:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Adafruit_GFX.h>",
+      "#include <Adafruit_ST7789.h>",
+      "#include <SPI.h>",
+      "#include <PCA95x5.h>",
+      "",
+      "#define RIGHT_BUTTON_PIN A0",
+      "#define BUZZ_PIN 2",
+      "#define TFT_CS  4",
+      "#define TFT_RST 17",
+      "#define TFT_DC  3",
+      "",
+      "Adafruit_ST7789 tft = Adafruit_ST7789(TFT_CS, TFT_DC, TFT_RST);",
+      "GFXcanvas16 canvas(240, 135);",
+      "PCA9535 muxU31;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(1000);",
+      "  pinMode(RIGHT_BUTTON_PIN, INPUT);",
+      "  pinMode(BUZZ_PIN, OUTPUT);",
+      "",
+      "  // Display init",
+      "  tft.init(135, 240);",
+      "  tft.setRotation(1);",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "",
+      "  // Show boot message",
+      "  tft.setTextSize(2);",
+      "  tft.setTextColor(ST77XX_CYAN);",
+      "  tft.setCursor(20, 30);",
+      "  tft.println(\"NAV SYSTEM\");",
+      "  tft.setCursor(20, 60);",
+      "  tft.setTextColor(ST77XX_YELLOW);",
+      "  tft.println(\"INITIALIZING...\");",
+      "  delay(2000);",
+      "",
+      "  // Button mux init",
+      "  Wire.begin();",
+      "  muxU31.attach(Wire, 0x20);",
+      "  muxU31.polarity(PCA95x5::Polarity::ORIGINAL_ALL);",
+      "  muxU31.direction(0xFCFF);",
+      "",
+      "  Serial.println(\"Navigation display online.\");",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. You should see \"NAV SYSTEM INITIALIZING...\" in cyan and yellow. If the display stays dark, check your board selection and port."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Part 0",
+     "text": "Display shows boot message. Navigation system is alive."
+    }
+   ],
+   "lead": "Power up the navigation display. Verify it responds."
+  },
+  {
+   "id": "part-1-draw-the-void",
+   "title": "Part 1 — Draw the Void",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 1.1: Write a drawStars() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Create a function that draws random white pixels on the canvas to simulate a star field:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void drawStars() {",
+      "  for (int i = 0; i < 30; i++) { // Increase or decrease number of stars",
+      "    int sx = random(240);",
+      "    int sy = random(135);",
+      "    canvas.drawPixel(sx, sy, ST77XX_WHITE);",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 1.2: Write a drawShip() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Your ship is a triangle pointing upward. Create a function that draws it at a given position:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void drawShip(int x, int y) {  [[ask:a1|Explain the numbers below]]",
+      "  // A small triangle: 12px wide, 16px tall",
+      "  canvas.fillTriangle(",
+      "    x,     y - 8,   // top point (nose)",
+      "    x - 6, y + 8,   // bottom-left",
+      "    x + 6, y + 8,   // bottom-right",
+      "    ST77XX_CYAN",
+      "  );",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 1.3: Render your first frame",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "In `loop()`, clear the canvas, draw stars, draw the ship at center, push to screen:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "int shipX = 120;  // center of screen",
+      "int shipY = 110;  // near bottom",
+      "",
+      "void loop() {",
+      "  canvas.fillScreen(ST77XX_BLACK);  // clear canvas",
+      "  drawStars();                       // background",
+      "  drawShip(shipX, shipY);            // your ship",
+      "  tft.drawRGBBitmap(0, 0, canvas.getBuffer(), 240, 135);  // push to screen",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. You should see a star field with a cyan triangle near the bottom. The stars will shimmer because they're randomized each frame: that's not a bug, that's deep space."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A real-time rendered star field with a ship sprite, drawn to an off-screen canvas and pushed to the display in one flicker-free transfer. This is the same double-buffering technique used in every video game and flight simulator."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Part 1",
+     "text": "Show your instructor: star field + ship rendering without flicker."
+    }
+   ],
+   "lead": "Deep space is not empty. It's full of stars."
+  },
+  {
+   "id": "part-2-navigate-through-the-stars",
+   "title": "Part 2 — Navigate Through the Stars",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 2.1: Write a readInputs() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Read all four buttons using edge detection from Lab 3. Move the ship based on which button is pressed. For movement (not toggle), use level detection instead of edge detection: the ship moves if the button is held."
+    },
+    {
+     "t": "code",
+     "code": [
+      "void readInputs() {",
+      "  // Right button (SW1): move right",
+      "  if (!digitalRead(RIGHT_BUTTON_PIN)) {",
+      "    shipX += 3;",
+      "  }",
+      "",
+      "  uint16_t muxVal = muxU31.read();",
+      "",
+      "  // Left button (SW2): move left",
+      "  if (!(muxVal & 0x0001)) {",
+      "    shipX -= 3;",
+      "  }",
+      "",
+      "  // Front button: move up",
+      "  if (muxVal & 0x0002) {",
+      "    shipY -= 3;",
+      "  }",
+      "",
+      "  // Back button: move down",
+      "  if (muxVal & 0x0004) {",
+      "    shipY += 3;",
+      "  }",
+      "",
+      "  // Boundary checking TRY CODE YOUR OWN FUNCTION CONSTRAINT (ASK INSTRUCTOR FOR HELP)",
+      "  // Use a different name: constrain is a reserved word in Arduino",
+      "  shipX = constrain(shipX, 10, 230);",
+      "  shipY = constrain(shipY, 10, 125);",
+      "}"
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "For ship movement, we use level detection (continuous while held), NOT edge detection (single press). This is intentional: you want the ship to keep moving when you hold the button. Compare this with Lab 3 where each press toggled a turret exactly once. Different behavior and different pattern."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.2: Update your game loop",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Add `readInputs()` to your loop, before drawing:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  readInputs();                      // 1. Read buttons",
+      "  canvas.fillScreen(ST77XX_BLACK);",
+      "  drawStars();",
+      "  drawShip(shipX, shipY);",
+      "  tft.drawRGBBitmap(0, 0, canvas.getBuffer(), 240, 135);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Hold buttons to fly your ship around the star field. Split the controls with your lab partner: one pilot handles left/right, the other handles up/down. Coordinate or crash. You're navigating deep space as a crew."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Part 2",
+     "text": "Show your instructor: ship moves in all four directions with boundary checking. Smooth, no flicker."
+    }
+   ],
+   "lead": "The stars are moving. Or maybe you are."
+  },
+  {
+   "id": "part-3-asteroid-run",
+   "title": "Part 3 — Asteroid Run",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 3.1: Asteroid data structure",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Define a set of asteroids that fall from the top of the screen:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#define MAX_ASTEROIDS 5",
+      "",
+      "int astX[MAX_ASTEROIDS];",
+      "int astY[MAX_ASTEROIDS];",
+      "int astSpeed[MAX_ASTEROIDS];",
+      "int astRadius = 5;",
+      "int score = 0;",
+      "bool gameOver = false;"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 3.2: Write an initAsteroids() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Place asteroids at random X positions above the screen:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void initAsteroids() {",
+      "  for (int i = 0; i < MAX_ASTEROIDS; i++) {",
+      "    astX[i] = random(20, 220);",
+      "    astY[i] = random(-135, 0);   // start above screen",
+      "    astSpeed[i] = random(1, 4);   // different speeds",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Call `initAsteroids()` at the end of `setup()`."
+    },
+    {
+     "t": "h",
+     "text": "Task 3.3: Write an updateAsteroids() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Move each asteroid downward. When one passes the bottom, respawn it at the top and increment the score:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void updateAsteroids() {",
+      "  if (gameOver) return;",
+      "  for (int i = 0; i < MAX_ASTEROIDS; i++) {",
+      "    astY[i] += astSpeed[i];",
+      "    if (astY[i] > 140) {          // passed the bottom",
+      "      astX[i] = random(20, 220);  // respawn",
+      "      astY[i] = random(-30, -5);",
+      "      astSpeed[i] = random(1, 4);",
+      "      score++;",
+      "    }",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 3.4: Write a drawAsteroids() function",
+     "lv": 3
+    },
+    {
+     "t": "code",
+     "code": [
+      "void drawAsteroids() {",
+      "  for (int i = 0; i < MAX_ASTEROIDS; i++) {",
+      "    if (astY[i] >= 0) {  // only draw if on screen",
+      "      canvas.fillCircle(astX[i], astY[i], astRadius, ST77XX_RED);",
+      "    }",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 3.5: Write a checkCollisions() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Check if any asteroid is close enough to the ship to collide. Use simple distance checking:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void checkCollisions() {",
+      "  if (gameOver) return;",
+      "  for (int i = 0; i < MAX_ASTEROIDS; i++) {",
+      "    int dx = astX[i] - shipX;",
+      "    int dy = astY[i] - shipY;",
+      "    int distSq = dx * dx + dy * dy;       // Euclidean distance squared",
+      "    int hitDist = astRadius + 8;",
+      "    if (distSq < hitDist * hitDist) {       // ship radius squared ~64",
+      "      gameOver = true;",
+      "      tone(BUZZ_PIN, 150, 500);           // crash sound",
+      "      Serial.print(\"COLLISION! Final score: \");",
+      "      Serial.println(score);",
+      "    }",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 3.6: Write a drawHUD() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Display the score as a Heads-Up Display (HUD): information overlaid directly on the navigation screen, just like a fighter jet cockpit"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void drawHUD() {",
+      "  canvas.setTextSize(1);",
+      "  canvas.setTextColor(ST77XX_WHITE);",
+      "  canvas.setCursor(5, 5);",
+      "  canvas.print(\"SCORE: \");",
+      "  canvas.print(score);",
+      "",
+      "  if (gameOver) {",
+      "    canvas.setTextSize(2);",
+      "    canvas.setTextColor(ST77XX_RED);",
+      "    canvas.setCursor(40, 50);",
+      "    canvas.println(\"GAME OVER\");",
+      "    canvas.setTextSize(1);",
+      "    canvas.setCursor(60, 80);",
+      "    canvas.print(\"Score: \");",
+      "    canvas.println(score);",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 3.7: Complete the game loop",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Your final `loop()` brings it all together. COMPLETE THIS ON YOUR OWN (call the functions provided above in an adequate order):"
+    },
+    {
+     "t": "write",
+     "id": "w1",
+     "label": "Your final loop() brings it all together"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  if (!gameOver) {",
+      "    readInputs();",
+      "    updateAsteroids();",
+      "    checkCollisions();",
+      "  }",
+      "",
+      "  canvas.fillScreen(ST77XX_BLACK);",
+      "  drawStars();",
+      "  COMPLETE: draw the asteroids",
+      "  COMPLETE: draw the ship",
+      "  COMPLETE: draw the HUD",
+      "  tft.drawRGBBitmap(0, 0, canvas.getBuffer(), 240, 135);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "*Customize the features to your liking: larger or smaller text, different colors, slower or faster asteroids... you decide.*"
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A real-time arcade game with sprite rendering, collision detection, scoring, and audio feedback. Your `loop()` is six function calls: readable, modular, maintainable. This is the same architecture used in flight display software: separate functions for input, physics, collision, and rendering. The game loop pattern scales from your 240×135 pixel screen to a full glass cockpit."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Part 3",
+     "text": "Show your instructor: flying through falling asteroids, score incrementing, buzzer on collision, game over screen. You just built a video game on a microcontroller."
+    }
+   ],
+   "lead": "The corridor wasn't clean. Debris is drifting in. Survive."
+  },
+  {
+   "id": "part-4-make-it-yours",
+   "title": "Part 4 — Make It Yours",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Choose any combination of two features from the following options, or invent your own:"
+    },
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "Thruster audio",
+       "text": "add a short `tone()` to each button press inside `readInputs()`: a quick 20ms click confirms every thrust. Different frequency per direction makes the ship sound alive."
+      },
+      {
+       "id": "B",
+       "label": "Difficulty scaling",
+       "text": "asteroids speed up as score increases. At score 10, add one more asteroid. At score 25, double speed."
+      },
+      {
+       "id": "C",
+       "label": "Ship lives",
+       "text": "start with 3 lives. Each collision costs one life. Display remaining lives as small triangles in the HUD corner."
+      },
+      {
+       "id": "D",
+       "label": "Asteroid variety",
+       "text": "different sizes, different colors, different point values. Small fast ones = 3 pts, big slow ones = 1 pt."
+      },
+      {
+       "id": "E",
+       "label": "Sound design",
+       "text": "add a background pulse (low tone every 2 seconds). Ascending tone as score increases. Different crash sounds for different asteroids."
+      },
+      {
+       "id": "F",
+       "label": "Restart",
+       "text": "after game over, press any button to restart without resetting the board. Track high score across rounds."
+      }
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Extra Credit (+5 pts): NeoPixel Hull Status",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "If your board has working NeoPixels (Adafruit NeoPixel library v1.5.0, GPIO pin 17), add a visual hull indicator (a NeoPixels example is available in Canvas):"
+    },
+    {
+     "t": "code",
+     "code": [
+      "// In setup(): strip.begin(); strip.clear(); strip.show();",
+      "",
+      "// During gameplay: green ring",
+      "// On collision: flash red",
+      "// Game over: all red"
+     ]
+    },
+    {
+     "t": "check",
+     "id": "c5",
+     "name": "Final",
+     "text": "Show your instructor your customized game running. Explain one function you wrote or modified."
+    }
+   ],
+   "lead": "The game works. Now make it legendary."
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "The display is 240×135 pixels. The origin (0,0) is at the top-left. If you draw a pixel at (120, 67), where does it appear on screen? If you increase Y, which direction does the pixel move? Why is this different from a math coordinate system?"
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "Your game loop has four stages: readInputs(), updateAsteroids(), checkCollisions(), drawFrame(). Why is this order important? What would happen if you drew the frame before checking collisions?"
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "The checkCollisions() function uses Euclidean distance squared dx² + dy². Why is this a better collision test than simply checking if (astX[i] == shipX)? What real-world navigation system uses distance calculations for collision avoidance?"
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "In Lab 3, you used edge detection for button presses (one toggle per press). In this lab, you used level detection for ship movement (continuous while held). Explain when you would use each approach and why."
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Include your complete final code. Annotate each function with a comment explaining its purpose and how it fits into the game loop.",
+     "mono": true
+    },
+    {
+     "t": "q",
+     "id": "q6",
+     "label": "Q6",
+     "text": "What did you learn today? How does the modular game loop pattern (input → update → check → render) apply to systems beyond games? Name one aerospace system that uses a similar real-time loop."
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both team members' names must be on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "tft.init(135, 240)",
+       "Initializes the ST7789 display (height, width)."
+      ],
+      [
+       "tft.setRotation(1)",
+       "Rotates to landscape mode. 0=portrait, 1=landscape."
+      ],
+      [
+       "GFXcanvas16 canvas(240,135)",
+       "Creates an off-screen buffer for flicker-free drawing."
+      ],
+      [
+       "canvas.fillScreen(color)",
+       "Clears the canvas. Use instead of tft.fillScreen in game loop."
+      ],
+      [
+       "canvas.drawPixel(x,y,color)",
+       "Draws one pixel. Used for star field."
+      ],
+      [
+       "canvas.fillTriangle(...)",
+       "Draws a filled triangle. Used for ship sprite."
+      ],
+      [
+       "canvas.fillCircle(x,y,r,color)",
+       "Draws a filled circle. Used for asteroids."
+      ],
+      [
+       "tft.drawRGBBitmap(0,0,buf,w,h)",
+       "Pushes canvas buffer to the physical screen."
+      ],
+      [
+       "constrain(val, min, max)",
+       "Clamps a value between min and max. Boundary checking."
+      ],
+      [
+       "random(min, max)",
+       "Returns a random integer between min and max-1."
+      ],
+      [
+       "sqrt(x)",
+       "Square root. Used in Euclidean distance for collision detection."
+      ],
+      [
+       "Game loop pattern",
+       "readInputs → update → checkCollisions → draw. Universal."
+      ],
+      [
+       "Modularization",
+       "One function per job. loop() is just function calls."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "Last week you defended the spacecraft. This week you navigated through deep space and survived an asteroid run. You wrote separate functions for each job, composed them into a game loop, and rendered everything flicker-free at full frame rate. That modular pattern (input → update → check → render) is how every real-time system works, from arcade games to flight computers.\n\nNext week, you'll calibrate and display the sensor payload. The mission continues!"
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries"
+}

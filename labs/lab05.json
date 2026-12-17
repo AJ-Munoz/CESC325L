@@ -1,0 +1,794 @@
+{
+ "id": "lab05",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 5: Environmental Sensing",
+ "subtitle": "Sensor Payload Calibration",
+ "libraries": "Anitracks_ADS7142, Adafruit_GFX, Adafruit_ST7789, Adafruit_NeoPixel (version 1.15.0 — do NOT install newer versions), PCA95x5 (by Hideakitai). Install via Sketch → Include Library → Manage Libraries. Lab PCs reset nightly — reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "You navigated through the asteroid field. The display is online, the ship is intact, and the stars are quiet (for now). But the spacecraft’s analog sensor payload is still dark. Temperature monitors, solar intensity sensors, and manual control inputs are all offline. The flight computer has no idea whether the hull is overheating, whether you’re flying toward a star or drifting into shadow, or whether the throttle responds at all."
+    },
+    {
+     "t": "p",
+     "text": "Before the ship can go any further, every sensor must be calibrated and verified. You need to bring the instrument panel online: numbers and units updating in real time. The hull status rings (eighteen indicator lights surrounding the fuselage) must illuminate according to the spacecraft's status; not just numbers on a screen, but light you can see from across the cabin."
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes. Power up the sensors."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "SENSOR PAYLOAD CALIBRATION — PRIORITY ALPHA. Three analog sensors require firmware integration through ADS7142 12-bit analog-to-digital converters on the I2C bus. The potentiometer (throttle analog) must report calibrated voltage (0–3.3 V). The TC1047A thermal sensor (hull temperature) must convert raw ADC counts through voltage to °F using linear transfer functions. The must report scaled intensity values. All readings must display on the cockpit TFT at 1 Hz refresh with color-coded labels and on the serial telemetry downlink. The NeoPixel hull status ring (18 WS2812 LEDs, GPIO 17) must respond to live sensor data with a continuous color gradient. Sensor failures must be documented, not ignored."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand every term in the mission briefing. That is the mission.*"
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "The ADC Pipeline",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Every analog sensor on every aircraft follows the same process: a physical quantity (temperature, light, pressure) creates a voltage, and an analog-to-digital converter (ADC) turns that voltage into a number your computer can read. The number is not the voltage; it is the count of how many steps out of the ADC’s total range does this voltage represent."
+    },
+    {
+     "t": "p",
+     "text": "The conversion formula is the same everywhere:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "V = count × Vref / maxCount"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "where **count** is the raw number the ADC gives you, **Vref** is the reference voltage (the voltage that produces the maximum count), and **maxCount** is the largest number the ADC can return. For a 10-bit ADC, maxCount is 1023; for a 12-bit ADC, maxCount is 4095. In your board, the library returns 16-bit values, so maxCount is 65535. This formula shows up in every sensor system you will ever touch! flight data recorders, engine monitoring units, environmental payloads. The numbers change, but the pipeline does not."
+    },
+    {
+     "t": "h",
+     "text": "Your Board’s Analog Sensors",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Your board has two ADS7142 analog-to-digital converters, each with two input channels:"
+    },
+    {
+     "t": "table",
+     "head": [
+      "Chip",
+      "I2C Address",
+      "Channel 0",
+      "Channel 1"
+     ],
+     "rows": [
+      [
+       "U37",
+       "0x18",
+       "TEMP0 (TC1047A thermistor)",
+       "POT (potentiometer)"
+      ],
+      [
+       "U36",
+       "0x1F",
+       "LIGHT1 (CdS photocell)",
+       "LIGHT2 (CdS photocell)"
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The potentiometer is a variable resistor. Turning it changes the voltage from 0 V to 3.3 V. This is what regulates your throttle lever."
+    },
+    {
+     "t": "p",
+     "text": "The TC1047A is a linear temperature sensor, where its output voltage is determined as"
+    },
+    {
+     "t": "p",
+     "text": "**Vout = 0.500 + 0.010 × T(°C).**"
+    },
+    {
+     "t": "p",
+     "text": "That means 500 mV at 0°C, and every degree adds 10 mV. However, these numbers may need recalibration."
+    },
+    {
+     "t": "p",
+     "text": "The CdS photocells are light-dependent resistors in the bottom corners of the board. More light means lower resistance, which changes the voltage at the ADC input. Not all light sensors work properly in the ship; it’s your work to report misfunctioning sensors to the ground station."
+    },
+    {
+     "t": "h",
+     "text": "The map() Function — Use with Caution",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Arduino’s `map()` function rescales a value from one integer range to another:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "int scaled = map(rawValue, 0, 65535, 0, 1023);"
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "map() performs integer arithmetic. All its arguments are truncated to whole numbers before the math happens. This means map(raw, 0, 65535, 0, 330) / 100.0 does NOT give you a smooth voltage, but staircase jumps. For voltage and temperature conversions, always use the float formula directly: V = raw * 3.3 / 65535.0. Convenience functions lie when you feed them floats."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Background",
+     "text": "In the formula V = raw * 3.3 / 65535.0, should the variables V and raw be `int`, `float` or `bool`?",
+     "pw": "nebula-60"
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Flight test reality",
+     "text": "Not every sensor on every board works. Some thermistors drift. Some photocells lost their mirrors semesters ago. If a sensor reads 0, NaN, or garbage: do not ignore it, do not panic, and do not lose points. Document what you expected, what you got, and what the failure looks like in your data. Report it! That is what flight test engineers do."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-pre-flight-sensor-bus-check",
+   "title": "Part 0 — Pre-Flight: Sensor Bus Check",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Before building the cockpit display, verify that the ADC hardware responds. Create a separate test sketch (call it adc_test) for this; which is not the sketch you will build the rest of the lab in."
+    },
+    {
+     "t": "h",
+     "text": "Task 0.1: Create adc_test.ino",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Create a new sketch called adc_test and enter the following:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Wire.h>",
+      "#include <Anitracks_ADS7142.h>",
+      "",
+      "#define ADC_ADDR  0x18    // ADS7142 with TEMP0 and POT",
+      "",
+      "ADS7142 adc(ADC_ADDR);",
+      "uint16_t temp0_raw, pot_raw;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  while (!Serial && millis() < 1000);",
+      "  Wire.begin();",
+      "  adc.begin();",
+      "  Serial.println(\"ADS7142 test - turn the pot\");",
+      "}",
+      "",
+      "void loop() {",
+      "  if (!adc.read2Ch(&temp0_raw, &pot_raw)) {",
+      "    Serial.println(\"ADC read failed!\");",
+      "  }",
+      "  Serial.print(\"TEMP0 raw: \");",
+      "  Serial.print(temp0_raw);",
+      "  Serial.print(\"\\t POT raw: \");",
+      "  Serial.println(pot_raw);",
+      "  delay(500);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload and open the Serial Monitor at 115200 baud. Turn the potentiometer slowly. You should see the POT value sweep from near 0 to near 65535. The TEMP0 value should be a stable number."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Part 0",
+     "text": "You see two columns of numbers. POT changes when you turn the knob. TEMP0 stays roughly constant (explain why this happens). The sensor bus is alive.",
+     "pw": "photon-37"
+    },
+    {
+     "t": "p",
+     "text": "If `read2Ch()` returns failure, check that the ADS7142 library is installed and that `Wire.begin()` is called before `adc.begin()`. If the POT value does not change, check that you are using address 0x18."
+    }
+   ],
+   "lead": "Trust nothing. Verify everything."
+  },
+  {
+   "id": "part-1-build-the-cockpit-instrument-pane",
+   "title": "Part 1 — Build the Cockpit Instrument Panel",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Close adc_test. Create a new sketch called lab5_cockpit. This will be your main sketch for the rest of the lab."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.1: Setup the cockpit",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Enter the following setup code. This initializes the I2C bus, both ADCs, the TFT display, and the NeoPixel ring. Read the comments, and try to make sense of the underlying logic: every line is doing something specific."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Wire.h>",
+      "#include <SPI.h>",
+      "#include <Anitracks_ADS7142.h>",
+      "#include <Adafruit_GFX.h>",
+      "#include <Adafruit_ST7789.h>",
+      "#include <Adafruit_NeoPixel.h>",
+      "",
+      "// --- TFT Display Pins ---",
+      "#define TFT_CS   4",
+      "#define TFT_RST  17",
+      "#define TFT_DC   3",
+      "",
+      "// --- NeoPixel Configuration ---",
+      "#define NEO_PIN   17     // GPIO number - NOT the same as Arduino pin 17!",
+      "#define NEO_COUNT 18",
+      "",
+      "// --- ADC Addresses ---",
+      "#define ADC_ADDR_TEMPPOT  0x18   // U37: TEMP0 (ch0), POT (ch1)",
+      "#define ADC_ADDR_LIGHT    0x1F   // U36: LIGHT1 (ch0), LIGHT2 (ch1)",
+      "",
+      "// --- Objects ---",
+      "ADS7142 adcTempPot(ADC_ADDR_TEMPPOT);",
+      "ADS7142 adcLight(ADC_ADDR_LIGHT);",
+      "Adafruit_ST7789 tft = Adafruit_ST7789(TFT_CS, TFT_DC, TFT_RST);",
+      "Adafruit_NeoPixel strip(NEO_COUNT, NEO_PIN, NEO_GRB + NEO_KHZ800);",
+      "",
+      "// --- Raw sensor buffers ---",
+      "uint16_t temp0_raw, pot_raw;",
+      "uint16_t light1_raw, light2_raw;",
+      "",
+      "// --- Timing ---",
+      "unsigned long last_update = 0;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  while (!Serial && millis() < 1000);",
+      "",
+      "  Wire.begin();",
+      "  adcTempPot.begin();",
+      "  adcLight.begin();",
+      "",
+      "  // NeoPixels - initialize BEFORE the display",
+      "  strip.begin();",
+      "  strip.clear();",
+      "  strip.show();",
+      "",
+      "  // TFT Display",
+      "  tft.init(135, 240);",
+      "  tft.setRotation(1);",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "  tft.setTextSize(2);",
+      "  tft.setTextColor(ST77XX_CYAN);",
+      "  tft.setCursor(20, 20);",
+      "  tft.println(\"SENSOR PAYLOAD\");",
+      "  tft.setCursor(20, 50);",
+      "  tft.setTextColor(ST77XX_YELLOW);",
+      "  tft.println(\"CALIBRATING...\");",
+      "  delay(2000);",
+      "",
+      "  Serial.println(\"Cockpit online.\");",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. You should see \"SENSOR PAYLOAD / CALIBRATING...\" on the TFT for two seconds. The NeoPixel ring should be dark. Serial Monitor should show \"Cockpit online.\""
+    },
+    {
+     "t": "h",
+     "text": "Task 1.2: Read the throttle — potentiometer to voltage",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Add the following to your `loop()`. This reads the potentiometer and converts the raw ADC count to a voltage:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  unsigned long now = millis();",
+      "",
+      "  // --- Read ADC (TEMP0 and POT) ---",
+      "  adcTempPot.read2Ch(&temp0_raw, &pot_raw);",
+      "",
+      "  // --- Convert pot raw count to voltage ---",
+      "  float pot_v = pot_raw … [[gap:g1|float pot_v = pot_raw … ▢;]];",
+      "",
+      "  // --- Serial output ---",
+      "  Serial.print(\"POT raw: \");",
+      "  Serial.print(pot_raw);",
+      "  Serial.print(\"  V: \");",
+      "  Serial.println(pot_v, 3);",
+      "",
+      "  delay(200);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Turn the potentiometer. The Serial Monitor should show the raw count changing from near 0 to near 65535, and the voltage from 0.000 to 3.300 V. The line: `pot_raw …` is the ADC conversion formula from the lecture, running on real hardware."
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Try this experiment",
+     "text": "Replace your voltage line firstly with `float pot_v = map(pot_raw, 0, 65535, 0, 3.3);` then with `float pot_v = map(pot_raw, 0, 65535, 0, 330)/100;` and turn the pot slowly. Watch the Serial output. You should see abrupt integer jumps, instead of the smooth sweep you had before. Function `map()` truncates to integers internally: your 3.3 became 3, and your precision vanished. Put the float formula back. This is why aerospace engineers do not trust convenience functions for sensor data."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.3: Read the hull temperature",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "The `read2Ch()` call you wrote reads both channels at once: `TEMP0` is already in `temp0_raw`. Add the conversion code below your pot voltage calculation, in the same `loop()`:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  // --- Convert TEMP0 to temperature ---",
+      "  float temp0_v = temp0_raw * 3.3 / 65535.0;   // same formula as pot",
+      "  float temp0_c = (temp0_v - 0.5) / 0.01;      // TC1047A: 500mV at 0C, 10mV/degree",
+      "  float temp0_f = temp0_c * 1.8 + 32.0;        // Celsius to Fahrenheit"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**Notice:** the first line is the exact same conversion formula you used for the pot. Same Vref, same maxCount, different raw value. The second and third lines are the TC1047A sensor’s transfer functions, which consists of linear equations, and were obtained directly from the datasheet. The numbers 500mV and 10mV/degree are ideal, and these may need to be recalibrated."
+    },
+    {
+     "t": "p",
+     "text": "Add temperature to your Serial output:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  Serial.print(\"TEMP raw: \");",
+      "  Serial.print(temp0_raw);",
+      "  Serial.print(\"  V: \");",
+      "  Serial.print(temp0_v, 3);",
+      "  Serial.print(\"  F: \");",
+      "  Serial.println(temp0_f, 1);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. The temperature should read somewhere near room temperature (65–80°F depending on your lab). If it reads something wildly off, your sensor may have a different offset. Report to ground station."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.4: Read the solar intensity",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Add the second ADC to your loop. This chip is at a different I2C address but uses the same library and the same function call:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  // --- Read ADC (LIGHT sensors) ---",
+      "  adcLight.read2Ch(&light1_raw, &light2_raw);",
+      "",
+      "  // --- Scale light to 0-1023 ---",
+      "  int light1 = map(light1_raw, 0, 65535, 0, 1023);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Here `map()` is used correctly: both the input range (0–65535) and output range (0–1023) are integers. No floats, no truncation problem. This is what `map()` is for."
+    },
+    {
+     "t": "p",
+     "text": "Add light to your Serial output:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  Serial.print(\"LIGHT raw: \");",
+      "  Serial.print(light1_raw);",
+      "  Serial.print(\"  scaled: \");",
+      "  Serial.println(light1);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Cover the light sensor with your hand: the number drops. Shine your phone flashlight on it: the number jumps. The sensor is alive!"
+    },
+    {
+     "t": "h",
+     "text": "Task 1.5: Build the cockpit display",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Put it all on the TFT. Replace your `delay(200)` with a timed display update that refreshes once per second:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  // --- Update display once per second ---",
+      "  if (now - last_update >= NUMBER) {  [[ask:a1|What’s the value of NUMBER to refresh at 1Hz?]]",
+      "    last_update = now;",
+      "",
+      "    tft.fillScreen(ST77XX_BLACK);",
+      "    tft.setCursor(0, 0);",
+      "",
+      "    // Mission time",
+      "    tft.setTextSize(1);",
+      "    tft.setTextColor(ST77XX_WHITE);",
+      "    tft.print(\"T+ \");",
+      "    tft.print(now / 1000);",
+      "    tft.println(\" s\");",
+      "    tft.println();",
+      "",
+      "    // Sensor readings - color-coded",
+      "    tft.setTextSize(2);",
+      "",
+      "    tft.setTextColor(ST77XX_CYAN);",
+      "    tft.print(\"THR \");",
+      "    tft.print(pot_v, 2);",
+      "    tft.println(\" V\");",
+      "",
+      "    tft.setTextColor(ST77XX_YELLOW);",
+      "    tft.print(\"TMP \");",
+      "    tft.print(temp0_f, 1);",
+      "    tft.println(\" F\");",
+      "",
+      "    tft.setTextColor(ST77XX_GREEN);",
+      "    tft.print(\"SUN \");",
+      "    tft.println(light1);",
+      "  }"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Your TFT now shows a cockpit instrument panel: throttle voltage in cyan, hull temperature in yellow, solar intensity in green, with a mission timer at the top. Turn the pot, touch the thermistor, cover the light sensor; all the numbers should respond."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A real-time cockpit panel reading three analog sensors through two ADC chips. Every value on screen traveled the same pipeline: physical world → voltage → digital count → conversion math → display. That pipeline is how every sensor on every aircraft talks to its flight computer. The F-35’s engine temperature, the 787’s cabin pressure, the Mars helicopter’s battery voltage — all of them go through exactly this conversion. The numbers change. The pipeline does not."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Part 1",
+     "text": "Show your instructor: TFT displaying throttle voltage, hull temperature, and solar intensity, updating once per second. Serial Monitor showing the same data with raw counts.",
+     "pw": "thrust-73"
+    }
+   ],
+   "lead": "Three sensors. Three conversions. One display."
+  },
+  {
+   "id": "part-2-hull-status-lights",
+   "title": "Part 2 — Hull Status Lights",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "The cockpit display shows the data. But a pilot glancing across the cabin cannot read numbers from the distance (they need colors). Green means normal — Red means danger. That is why every cockpit gauge has a color arc, and the reason for your spacecraft having eighteen indicator LEDs ringing the hull."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.1: Test the NeoPixels",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Create a separate test sketch called neopixel_test:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Adafruit_NeoPixel.h>",
+      "",
+      "#define NEO_PIN   17",
+      "#define NEO_COUNT 18",
+      "",
+      "Adafruit_NeoPixel strip(NEO_COUNT, NEO_PIN, NEO_GRB + NEO_KHZ800);",
+      "",
+      "void setup() {",
+      "  strip.begin();",
+      "  strip.clear();",
+      "  strip.show();",
+      "}",
+      "",
+      "void loop() {",
+      "  for (int i = 0; i < NEO_COUNT; i++) {",
+      "    strip.setPixelColor(i, strip.Color(0, 80, 0));  // green",
+      "  }",
+      "  strip.show();",
+      "  delay(1000);",
+      "  strip.clear();",
+      "  strip.show();",
+      "  delay(1000);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. The ring should blink green. If nothing lights up, check that you installed Adafruit NeoPixel version 1.15.0 (newer versions may not work with this board)."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.2: Add hull status to the cockpit",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Close neopixel_test. Reopen lab5_cockpit. The NeoPixel `#include`, `#define`, and `strip` object are already in your setup from Task 1.1. Now add a function that maps the potentiometer voltage to a hull status color. Place this function above `loop():`"
+    },
+    {
+     "t": "build",
+     "id": "b_updateHullLights",
+     "code": [
+      "void updateHullLights(float voltage) {",
+      "  int v = (int)(voltage * 100);    // convert to integer (0-330)",
+      "  v = constrain(v, 0, 330);  [[ask:a2|What is this doing? Check online!]]",
+      "  int red = map(v, 0, 330, 0, 255);  // more voltage = more red",
+      "  int blu = map(v, 0, 330, 255, 0);  // more voltage = less blue",
+      "",
+      "  for (int i = 0; i < NEO_COUNT; i++) {",
+      "    strip.setPixelColor(i, strip.Color(red, 0, blu));",
+      "  }",
+      "  strip.show();",
+      "}"
+     ],
+     "title": "updateHullLights()",
+     "goal": "Colour every NeoPixel from blue (0 V) to red (3.3 V) according to the voltage passed in.",
+     "guide": [
+      "Turn the voltage into an integer from 0 to 330 (hundredths of a volt).",
+      "Keep it inside 0–330.",
+      "Map it to a red level (0 → 0, 330 → 255) and a blue level (0 → 255, 330 → 0).",
+      "Set every pixel of the strip to that colour, then show the strip."
+     ],
+     "hints": [
+      "`map()` works on integers only, which is why the voltage is multiplied by 100 first.",
+      "`strip.setPixelColor(i, strip.Color(red, 0, blu));` inside a loop to `NEO_COUNT`.",
+      "Nothing changes on the LEDs until `strip.show();`."
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Now call the above function at the end of your `loop()`, just outside the timed display block:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "  // --- Update hull lights (every loop, not just once per second) ---",
+      "  updateHullLights(pot_v);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Turn the potentiometer slowly. The ring sweeps from blue (low voltage) through purple to red (high voltage). The board is alive and responding to the physical world with light."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A multi-modal instrument system. The same sensor data drives both the digital readout (TFT) and the visual indicator (NeoPixel ring). Airliners do exactly this: engine temperature appears as a number on the glass cockpit and as a color arc on the gauge. A pilot scanning the panel sees green and keeps flying. Red means stop and read the number. Redundant display paths save lives."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Part 2",
+     "text": "Show your instructor: turn the pot for TFT to update the voltage, and NeoPixel ring sweeps from blue to red, and vice-versa. Cover the light sensor, and intensity drops on screen. Touch the temperature sensor, and reading changes. The sensor payload is online.",
+     "pw": "radar-72"
+    }
+   ],
+   "lead": "Numbers are for engineers. Light is for pilots."
+  },
+  {
+   "id": "part-3-make-it-yours",
+   "title": "Part 3 — Make It Yours",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Each of the following is worth **+3 points**. You may attempt as many as you like. Each one requires a brief written explanation in your lab report describing what you did and what you observed. *Test new sensors in a separate sketch first*, then integrate into lab5_cockpit once they work."
+    }
+   ],
+   "lead": "The payload is calibrated. Now extend it."
+  },
+  {
+   "id": "more-sensors-more-colors-modify-the-func",
+   "title": "More Sensors – More Colors: Modify the function updateHullLights() to react to both the potentiomer and the light sensor in any way you like. Show the result to your instructor.",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "**TEMP1 on pin A6 (10-bit contrast):** Read the second temperature sensor using analogRead(A6). This uses the Nano’s built-in 10-bit ADC instead of the ADS7142’s 12-bit. Compare the two readings: do they agree? Which one changes more smoothly? You will need #include <WiFiNINA.h> for A6 to work on this board."
+    },
+    {
+     "t": "p",
+     "text": "**Second light sensor:** You already have the raw data from light2_raw that was read by the same read2Ch() call in Task 1.4. Scale it, add it to your display, and compare the two sensors. Cover one sensor but not the other."
+    },
+    {
+     "t": "p",
+     "text": "**Buzzer alarm:** Add a `tone()` call on pin D2 that triggers when the temperature or light (your choice) exceeds a threshold you define. Different frequencies for different levels: 500 Hz for warning, 2000 Hz for critical."
+    },
+    {
+     "t": "check",
+     "id": "c5",
+     "name": "Final",
+     "text": "Show your instructor your extended cockpit running. Explain one extra sensor or feature you added and what you learned from it.",
+     "pw": "booster-70"
+    }
+   ]
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "The ADS7142 is a 12-bit ADC with a reference voltage of 3.3 V. What is the smallest voltage change it can detect? (Hint: 2¹² = 4096 levels)."
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "You used the formula V = raw × 3.3 / 65535.0 twice: once for the potentiometer and once for the temperature sensor. The formula is identical; only the raw value changed. Why? What does this tell you about the relationship between the ADC and the sensor connected to it?"
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "The map() function failed when you tried to use it for voltage conversion (did it fail?). Explain what went wrong. Why does map(raw, 0, 65535, 0, 330) / 100.0 give different results than raw * 3.3 / 65535.0? When is map() safe to use?"
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "You are specifying the thermal monitoring ADC for a CubeSat. Two hard requirements:\n\nResolution better than 0.15 °F per count\n\nMust still read correctly up to +60 °C (hull maximum)\n\nThe sensor formula is Vout = 0.500 + 0.010 × T(°C). Your ADC converts by V = count × Vref / maxCount. Mass and power are equal across all options, so cost decides:\n\nPart Resolution maxCount Unit cost\n\nA 10-bit 1023 $2\n\nB 12-bit 4095 $6\n\nC 16-bit 65535 $10\n\n(a) What Vref do you need to read up to +60 °C? (Hint: what is the sensor's output voltage at 60 °C?)\n\n(b) At that Vref, calculate the resolution of each part in °F per count. Which ones meet the requirement?\n\n(c) Which part do you specify, and why not the more capable one?"
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Include your complete lab5_cockpit code. For each conversion formula in your code, add a comment explaining what each term means (raw value, Vref, maxCount, offset, slope).",
+     "mono": true
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both team members’ names must be on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "Wire.begin()",
+       "Initializes the I2C bus for sensor communication."
+      ],
+      [
+       "adc.begin()",
+       "Initializes an ADS7142 ADC chip on the I2C bus."
+      ],
+      [
+       "adc.read2Ch(&ch0, &ch1)",
+       "Reads both channels of the ADS7142. Returns 16-bit values (0–65535)."
+      ],
+      [
+       "V = raw * 3.3 / 65535.0",
+       "The ADC conversion formula: raw count → voltage."
+      ],
+      [
+       "map(val, fLo, fHi, tLo, tHi)",
+       "Rescales an integer value between ranges. Integer math only!"
+      ],
+      [
+       "constrain(val, min, max)",
+       "Clamps a value between min and max. Boundary checking."
+      ],
+      [
+       "strip.begin()",
+       "Initializes the NeoPixel ring. Call in setup()."
+      ],
+      [
+       "strip.setPixelColor(i, Color(r,g,b))",
+       "Sets one pixel’s color. RGB values 0–255."
+      ],
+      [
+       "strip.show()",
+       "Pushes color data to the LEDs. Nothing visible until this is called."
+      ],
+      [
+       "strip.clear()",
+       "Sets all pixels to off. Still need show() to take effect."
+      ],
+      [
+       "tft.setTextColor(color)",
+       "Sets text color for TFT. Use different colors per sensor group."
+      ],
+      [
+       "ADC pipeline",
+       "Physical quantity → voltage → digital count → math → display. Universal."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "Last week you navigated through deep space and survived an asteroid run. This week you calibrated the sensor payload and built a cockpit instrument panel that reads the physical world, converts it to numbers, and displays it in light and text. Three sensors, one conversion pipeline, and the same formula: **V = count × Vref / maxCount**. That formula is the bridge between the analog world and the digital computer in every aircraft ever built. Next week, the system will learn where it is and which way it's pointing."
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries",
+ "footer": "ERAU Prescott · Fall 2026",
+ "note": "The Word lab document is your main reference. This page is optional: use it if it helps you work through the lab.",
+ "checks": {
+  "g1": {
+   "mode": "expr",
+   "num": "float",
+   "lhs": "pot_v",
+   "prefix": "pot_raw",
+   "vars": {
+    "pot_raw": [
+     0,
+     1000,
+     32768,
+     65535
+    ]
+   },
+   "ref": [
+    "cG90X3JhdyAqIDMuMyAvIDY1NTM1LjA="
+   ]
+  }
+ }
+}

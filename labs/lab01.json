@@ -1,0 +1,846 @@
+{
+ "id": "lab01",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 1: Arduino Startup",
+ "subtitle": "Mission Control — First Contact",
+ "libraries": "Install the Arduino Mbed OS Nano Boards package via Tools → Board → Boards Manager... Lab PCs reset nightly — reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes to make contact before anything gets worse."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "MAKE FIRST CONTACT — PRIORITY ALPHA. The ship is currently adrift in deep space without a defined trajectory. While remaining life-support provisions are stable, they are calibrated strictly to a human baseline against eternal space. To ensure survival, your primary mission is to program and deploy an emergency distress beacon across the deep-space network to alert ground stations or regional allied vessels. It is an absolute directive that this SOS transmission strictly adheres to international maritime and aerospace signaling regulations."
+    },
+    {
+     "t": "p",
+     "text": "Your execution parameters are restricted to three specific objectives, which must be executed in the exact order of operational priority outlined below:"
+    },
+    {
+     "t": "p",
+     "text": "**1. Establish an emergency beacon:** a visual distress signal at the internationally regulated flash rate, so rescue forces can locate your vessel."
+    },
+    {
+     "t": "p",
+     "text": "**2. Transmit an SOS distress call:** the universal Morse code signal that has saved lives since 1905, from the Titanic to the International Space Station."
+    },
+    {
+     "t": "p",
+     "text": "**3. Encode your ship's call sign:** using the NATO phonetic alphabet and Morse code, so rescue forces can identify you before hostile actors do."
+    },
+    {
+     "t": "p",
+     "text": "Every function you write, every timing value you calculate, and every signal you transmit today has a real-world equivalent in aviation and spaceflight. You are not just learning Arduino but building the emergency communication system that keeps you alive."
+    }
+   ],
+   "lead": "Your spacecraft has been disabled by micrometeorite impacts in a contested sector; the main communication array is offline, navigation is dark, and life support is running on backup power. All you have is a flight computer, a microcontroller, a single LED, a buzzer, and a serial connection to the flight data recorder. You cannot see the stars, and no one can hear you scream (unless you manage to program this hardware to process the data and transmit a diagnostic distress signal)."
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "The Microcontroller as Flight Computer",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "A microcontroller is a small computer on a single chip. It reads inputs (sensors, buttons), processes information (your code), and controls outputs (LEDs, motors, buzzers). The Arduino Nano Connect RP2040 in your lab kit uses a dual-core ARM Cortex-M0+ processor (the same architecture family found in CubeSat flight computers, UAS autopilots, and spacecraft telemetry systems)."
+    },
+    {
+     "t": "p",
+     "text": "The Arduino framework organizes every program into two functions:"
+    },
+    {
+     "t": "p",
+     "text": "`void setup()` — runs once when the board powers on. Use it for initialization: configuring pins, starting serial communication, setting initial states. Think of it as pre-flight checks."
+    },
+    {
+     "t": "p",
+     "text": "`void` `loop()` — runs repeatedly, forever, after `setup()` completes. This is your main flight loop. Every microcontroller-based system (from a pacemaker to a Mars rover) runs an infinite loop that reads sensors, makes decisions, and commands actuators."
+    },
+    {
+     "t": "h",
+     "text": "Timing and delay()",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "The function `delay(ms)` pauses execution for ms milliseconds. One second = 1000 milliseconds. The relationship between flash rate (frequency) and delay is:"
+    },
+    {
+     "t": "p",
+     "text": "`f = 1 / T` where T = ON time + OFF time (both in seconds)"
+    },
+    {
+     "t": "p",
+     "text": "For a symmetric flash (equal ON and OFF), each delay = T/2 = 1/(2f). For example, a 1 Hz flash (once per second) requires `delay(500)` for ON and `delay(500)` for OFF."
+    },
+    {
+     "t": "h",
+     "text": "Morse Code",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Morse code encodes letters and numbers as sequences of short signals (dots ·) and long signals (dashes −). The International Telecommunication Union defines the timing:"
+    },
+    {
+     "t": "p",
+     "text": "**Dot duration:** 1 unit (we will use 200 ms)"
+    },
+    {
+     "t": "p",
+     "text": "**Dash duration:** 3 units (600 ms)"
+    },
+    {
+     "t": "p",
+     "text": "**Gap between dots/dashes within a letter:** 1 unit (200 ms)"
+    },
+    {
+     "t": "p",
+     "text": "**Gap between letters:** 3 units (600 ms)"
+    },
+    {
+     "t": "p",
+     "text": "**Gap between words:** 7 units (1400 ms)"
+    },
+    {
+     "t": "p",
+     "text": "The distress signal SOS is: · · · — — — · · · (three dots, three dashes, three dots), transmitted as a continuous group with no inter-letter gaps to ensure the rhythm is uniquely recognizable and cannot be confused with normal radio traffic."
+    },
+    {
+     "t": "p",
+     "text": "**International Morse Code Reference**"
+    },
+    {
+     "t": "table",
+     "head": [
+      "Letter",
+      "Morse",
+      "Letter",
+      "Morse",
+      "Letter",
+      "Morse",
+      "Letter",
+      "Morse",
+      "Letter",
+      "Morse"
+     ],
+     "rows": [
+      [
+       "A",
+       "·−",
+       "I",
+       "··",
+       "Q",
+       "−−·−",
+       "Y",
+       "−·−−",
+       "6",
+       "−····"
+      ],
+      [
+       "B",
+       "−···",
+       "J",
+       "·−−−",
+       "R",
+       "·−·",
+       "Z",
+       "−−··",
+       "7",
+       "−−···"
+      ],
+      [
+       "C",
+       "−·−·",
+       "K",
+       "−·−",
+       "S",
+       "···",
+       "0",
+       "−−−−−",
+       "8",
+       "−−−··"
+      ],
+      [
+       "D",
+       "−··",
+       "L",
+       "·−··",
+       "T",
+       "−",
+       "1",
+       "·−−−−",
+       "9",
+       "−−−−·"
+      ],
+      [
+       "E",
+       "·",
+       "M",
+       "−−",
+       "U",
+       "··−",
+       "2",
+       "··−−−",
+       "",
+       ""
+      ],
+      [
+       "F",
+       "··−·",
+       "N",
+       "−·",
+       "V",
+       "···−",
+       "3",
+       "···−−",
+       "",
+       ""
+      ],
+      [
+       "G",
+       "−−·",
+       "O",
+       "−−−",
+       "W",
+       "·−−",
+       "4",
+       "····−",
+       "",
+       ""
+      ],
+      [
+       "H",
+       "····",
+       "P",
+       "·−−·",
+       "X",
+       "−··−",
+       "5",
+       "·····",
+       "",
+       ""
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**NATO Phonetic Alphabet**"
+    },
+    {
+     "t": "table",
+     "head": [
+      "Letter",
+      "NATO",
+      "Letter",
+      "NATO",
+      "Letter",
+      "NATO",
+      "Letter",
+      "NATO"
+     ],
+     "rows": [
+      [
+       "A",
+       "Alpha",
+       "H",
+       "Hotel",
+       "O",
+       "Oscar",
+       "V",
+       "Victor"
+      ],
+      [
+       "B",
+       "Bravo",
+       "I",
+       "India",
+       "P",
+       "Papa",
+       "W",
+       "Whiskey"
+      ],
+      [
+       "C",
+       "Charlie",
+       "J",
+       "Juliet",
+       "Q",
+       "Quebec",
+       "X",
+       "X-ray"
+      ],
+      [
+       "D",
+       "Delta",
+       "K",
+       "Kilo",
+       "R",
+       "Romeo",
+       "Y",
+       "Yankee"
+      ],
+      [
+       "E",
+       "Echo",
+       "L",
+       "Lima",
+       "S",
+       "Sierra",
+       "Z",
+       "Zulu"
+      ],
+      [
+       "F",
+       "Foxtrot",
+       "M",
+       "Mike",
+       "T",
+       "Tango",
+       "",
+       ""
+      ],
+      [
+       "G",
+       "Golf",
+       "N",
+       "November",
+       "U",
+       "Uniform",
+       "",
+       ""
+      ]
+     ]
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-pre-flight-setup-15-min",
+   "title": "Part 0 — Pre-Flight: Setup (15 min)",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Step 0.1: Open the Arduino IDE",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "On the lab computer, search for \"Arduino IDE\" and launch it. It opens with an empty sketch containing `setup()` and `loop()`."
+    },
+    {
+     "t": "h",
+     "text": "Step 0.2: Install Arduino Nano RP2040 Board",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Open the Boards Manager in the Arduino IDE, search for “mbed nano,” and install the Arduino Mbed OS Nano Boards package. This step ensures the IDE can communicate with your board."
+    },
+    {
+     "t": "h",
+     "text": "Step 0.3: Select your board",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Navigate to Tools → Board → Arduino Mbed OS Nano Boards → Arduino Nano RP2040 Connect."
+    },
+    {
+     "t": "h",
+     "text": "Step 0.4: Select your port",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Plug in your Nano Connect via USB. Go to Tools → Port and select the COM port that appears associated to your board (not COM1 or another loaded by default)."
+    },
+    {
+     "t": "h",
+     "text": "Step 0.5: Verify with Blink",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Go to File → Examples → 01.Basics → Blink. Click Upload (→ arrow at the top left corner of your screen). The orange LED near the USB port should blink. If it does, your flight computer is alive. If it doesn't, check your board and port selections."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Part 0",
+     "text": "Your board blinks. You have made first contact with your flight computer. Everything from here is yours. Change the number in the instruction `delay(1000);` to `100` and `2000` and see what happens.",
+     "pw": "ion-43"
+    }
+   ],
+   "lead": "You cannot fly without a pre-flight check. You cannot code without a working environment."
+  },
+  {
+   "id": "part-1-emergency-beacon",
+   "title": "Part 1 — Emergency Beacon",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "The FAA (Federal Aviation Administration) requires anti-collision strobes on aircraft to flash between 40 and 100 flashes per minute. The ICAO (International Civil Aviation Organization), standard for emergency locator transmitters, specifies distinct flash patterns for identification. Your first task: convert the default Blink sketch into a regulation-compliant emergency beacon."
+    },
+    {
+     "t": "h",
+     "text": "Save the Blink sketch as a new file via new file via File → Save As, and call it as distress_signal.",
+     "lv": 3
+    },
+    {
+     "t": "h",
+     "text": "Task 1.1: Calculate the beacon timing",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Modify the Blink sketch so the LED flashes at exactly 1.5 Hz (90 flashes per minute, this is, addressing the FAA specs for anti-collision strobes)."
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Your calculation",
+     "text": "**Frequency:** f = 1.5 Hz. **Period:** T = 1/f = [[gap:b1|T = 1/f = ▢ seconds]] seconds = [[gap:b2|T = 1/f = … seconds = ▢ ms]] ms. For a symmetric flash: delay_ON = delay_OFF = T/2 = [[gap:b3|delay_ON = delay_OFF = T/2 = ▢ ms]] ms (round the result to be an integer). Write these values in your lab report before modifying the code."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.2: Implement and verify",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Change the `delay()` values in your sketch to match your calculation. Upload. Count the flashes in 10 seconds — you should count exactly [[gap:b4|…in 10 seconds — you should count exactly ▢ flashes]] flashes."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.3: Add the flight data recorder",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Add Serial communication to log every flash. Add these lines to your sketch at the required locations:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "Serial.begin(9600);              // in setup() — start serial at 9600 baud",
+      "Serial.println(millis());        // in loop() — timestamp in milliseconds",
+      "Serial.println(\" LED ON\");  [[ask:a1|in loop() but where? — state description]]",
+      "Serial.println(\" LED OFF\");  [[ask:a2|in loop() but where? — state description]]"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload and go to Tools → Serial Monitor (or the magnifying glass icon at the top right corner), and change the baud rate to match 9600. You should see timestamped entries scrolling; each one is a telemetry frame. Your flight data recorder is running."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "You just built a flight data recorder. Every line of output is a timestamped telemetry frame: the same data structure used on the black boxes of commercial aircraft. Comment the time stamp line out, this is, `//Serial.println(millis());` replace `LED ON` by `1` and `LED OFF` by `0`, upload and Open the Serial Plotter (Tools → Serial Plotter); watch your beacon pulse in real time."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Part 1",
+     "text": "Show your instructor: 1.5 Hz beacon with serial telemetry. You have established a regulation-compliant emergency beacon with flight data logging.",
+     "pw": "quasar-52"
+    }
+   ],
+   "lead": "\"Mayday, Mayday, Mayday. This is spacecraft [your call sign: e.g. Eagle 67]. We are disabled and require immediate assistance.\""
+  },
+  {
+   "id": "part-2-sos-distress-signal",
+   "title": "Part 2 — SOS Distress Signal",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 2.1: Write a dot() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Create a function that transmits a single Morse dot: LED ON for 200 ms, then OFF for 200 ms (the inter-element gap)."
+    },
+    {
+     "t": "build",
+     "id": "b_dot",
+     "code": [
+      "void dot() {",
+      "  digitalWrite(LED_BUILTIN, HIGH);    // LED on",
+      "  Serial.print(\"·\");                  // log to flight recorder",
+      "  delay(200);                         // dot duration: 1 unit",
+      "  digitalWrite(LED_BUILTIN, LOW);     // LED off",
+      "  delay(200);                         // inter-element gap: 1 unit",
+      "}"
+     ],
+     "title": "dot()",
+     "goal": "Send one Morse dot: LED on for one unit (200 ms), then off for one unit, and log a dot to the Serial Monitor.",
+     "guide": [
+      "Turn the built-in LED on.",
+      "Print `·` to Serial (no newline).",
+      "Wait 200 ms: the dot itself.",
+      "Turn the LED off.",
+      "Wait 200 ms: the gap before the next element."
+     ],
+     "hints": [
+      "The LED pin has a name: `LED_BUILTIN`. On is `HIGH`, off is `LOW`.",
+      "`Serial.print` keeps the symbols on one line; `println` would start a new line each time.",
+      "Both delays are 200 ms: one unit on, one unit off."
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 2.2: Write a dash() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Same structure, but the ON duration is 600 ms (3 units). Write this yourself following the pattern of `dot()`. Log a \"−\" character to Serial."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.3: Compose the SOS signal",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "In `loop()`, call your functions to transmit SOS (you may save the previous program and create a new sketch if you want, but that is not mandatory):"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  // S: three dots",
+      "  dot(); dot(); dot();",
+      "  // O: three dashes",
+      "  dash(); dash(); dash();",
+      "  // S: three dots",
+      "  dot(); dot(); dot();",
+      "  Serial.println(\"  [SOS]\");  // mark complete signal in log",
+      "  delay(1200);  // word gap: 1400 ms (+200ms) before repeating",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload and watch the LED. You should see and feel the unmistakable pattern: short-short-short, long-long-long, short-short-short, pause, repeat."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "Open the Serial Monitor. You'll see: ···−−−··· [SOS] scrolling down the screen. That pattern has been transmitted from sinking ships, downed aircraft, and stranded astronauts for over a century. You just programmed it."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Part 2",
+     "text": "Show your instructor: LED blinking SOS with serial output. You have transmitted an internationally recognized distress signal from your flight computer.",
+     "pw": "ion-51"
+    }
+   ],
+   "lead": "The SOS signal has been the international standard for distress since 1905. It was chosen because of its Morse pattern: three dots, three dashes, three dots. It is unmistakable and easy to transmit under stress."
+  },
+  {
+   "id": "part-3-ship-identification-nato-call-sig",
+   "title": "Part 3 — Ship Identification: NATO Call Sign",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 3.1: Choose your call sign",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Your team's call sign is a 3-letter code. Use your initials, your team’s name abbreviation, or ask your instructor for an assigned designation (ABC is not a valid one! ). Write it in your lab report."
+    },
+    {
+     "t": "h",
+     "text": "Task 3.2: Write a morseChar() function :",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Create a function that takes a single character and transmits its Morse code pattern using your `dot() and dash()` functions. Use a switch/case structure:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void morseChar(char c) {",
+      "  switch(c) {",
+      "    case 'A': dot(); dash(); break;                // A: ·−",
+      "    case 'B': dash(); dot(); dot(); dot(); break;  // B: −···",
+      "    case 'C': dash(); dot(); dash(); dot(); break; // C: −·−·",
+      "    // ... add every letter your call sign needs",
+      "    // ... challenge: add ALL 26 letters (and numbers)",
+      "  }",
+      "  delay(400);  // inter-letter gap accounting for the 200ms in dot() and dash()",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 3.3: Write a natoPhonetic() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Create a function that prints the NATO phonetic word for a character to the Serial monitor:"
+    },
+    {
+     "t": "build",
+     "id": "b_natoPhonetic",
+     "code": [
+      "void natoPhonetic(char c) {",
+      "  switch(c) {",
+      "    case 'A': Serial.print(\"Alpha \"); break;",
+      "    case 'B': Serial.print(\"Bravo \"); break;",
+      "    case 'C': Serial.print(\"Charlie \"); break;",
+      "    // ... add every letter your call sign needs",
+      "  }",
+      "}"
+     ],
+     "title": "natoPhonetic()",
+     "goal": "Print the NATO word for one letter, followed by a space, using a switch on the character.",
+     "guide": [
+      "The function takes one `char` and returns nothing.",
+      "`switch` on the character.",
+      "One `case` per letter your call sign needs; each prints its NATO word and a space, then `break`.",
+      "Use the NATO table in the Background section."
+     ],
+     "hints": [
+      "Same shape as `morseChar()`: `switch (c) { case 'A': ... break; }`",
+      "`case 'A': Serial.print(\"Alpha \"); break;`",
+      "Characters go in single quotes, words in double quotes."
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 3.4: Transmit your full distress sequence",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Modify loop() to transmit the complete emergency protocol: SOS, then your call sign in both Morse and NATO phonetic:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  // 1. SOS distress signal",
+      "  dot();dot();dot();",
+      "  dash();dash();dash();",
+      "  dot();dot();dot();",
+      "  Serial.println(\" [SOS]\");",
+      "  delay(1200);",
+      "",
+      "  // 2. Call sign in Morse + NATO",
+      "  Serial.print(\"Call sign: \");",
+      "  char callSign[] = \"ABC\";  // <-- YOUR call sign here",
+      "  for(int i = 0; i < 3; i++) {",
+      "    morseChar(callSign[i]);",
+      "    natoPhonetic(callSign[i]);",
+      "  }",
+      "  Serial.println();",
+      "  delay(2000);  // pause before repeating",
+      "}"
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "Open the Serial Monitor. You'll see: ···−−−··· [SOS] Call sign: ·−· Alpha −·· Bravo ·−·· Charlie. You just built a complete emergency communication system. Every rescue protocol in aviation begins exactly like this: distress signal, then identification. Your microcontroller is doing what real emergency locator transmitters do."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Part 3",
+     "text": "Show your instructor: Full distress sequence: SOS + call sign with Morse LED/buzzer and NATO Serial output. You have built a complete emergency beacon system from scratch.",
+     "pw": "lander-67"
+    }
+   ],
+   "lead": "Rescue forces have detected your beacon and SOS. But there are multiple distress signals in the sector. They need to know WHO you are. Your call sign is your identity: transmit it or remain unknown."
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Calculations",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "For a 1.5 Hz symmetric flash: show the calculation for delay_ON and delay_OFF in milliseconds."
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "If you needed a 0.5 Hz flash (one flash every 2 seconds), what delay values would you use? Show your work."
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "Explain in your own words what void setup() and void loop() do, and why they are separate. What would happen if there were only one function?"
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "You wrote separate functions for dot() and dash(). Why is this better than copying the same code everywhere? What programming principle does this demonstrate?"
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Your Serial Monitor output shows timestamped telemetry frames. If the LED turns ON at millis() = 3200 and the next ON appears at millis() = 3867, what is the actual flash frequency? Is it exactly 1.5 Hz? Why might it differ from your calculated value?"
+    },
+    {
+     "t": "h",
+     "text": "Schematics and Code",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q6",
+     "label": "Q6",
+     "text": "Include the complete final code (.ino) for your distress sequence (SOS + call sign). Annotate important lines of codes with comments explaining what they do and why.",
+     "mono": true
+    },
+    {
+     "t": "h",
+     "text": "Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q7",
+     "label": "Q7",
+     "text": "In 3–5 sentences: What did you learn today? Name one system on a real aircraft or spacecraft that uses timed digital signals for communication or identification. How does what you built today connect to it?"
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both team members' names must be on the document."
+  },
+  {
+   "id": "quick-reference-functions-used-in-this-l",
+   "title": "Quick Reference: Functions Used in This Lab",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "pinMode(pin, mode)",
+       "Configures a pin as INPUT, OUTPUT, or INPUT_PULLUP. Called in setup()."
+      ],
+      [
+       "digitalWrite(pin, val)",
+       "Sets a digital pin HIGH (on, 3.3V) or LOW (off, 0V). Controls LEDs, buzzers."
+      ],
+      [
+       "delay(ms)",
+       "Pauses execution for ms milliseconds. 1000 ms = 1 second."
+      ],
+      [
+       "millis()",
+       "Returns milliseconds since the board powered on. Used for timestamps."
+      ],
+      [
+       "Serial.begin(baud)",
+       "Starts serial communication at the specified baud rate (9600 typical)."
+      ],
+      [
+       "Serial.print(data)",
+       "Sends data to the Serial Monitor. Does not add a newline."
+      ],
+      [
+       "Serial.println(data)",
+       "Same as print(), but adds a newline at the end."
+      ],
+      [
+       "LED_BUILTIN",
+       "Constant for the built-in LED pin number. Use instead of memorizing pin numbers."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "You are not just learning to blink LEDs. You are learning to command a flight computer. Every function you wrote today: dot(), dash(), morseChar() and natoPhonetic(), is a building block. Next week, you will use these skills to build a launch sequencer. The mission continues!"
+    },
+    {
+     "t": "p",
+     "text": "**Don’t forget to submit the PDF version of your report to Canvas.**"
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required packages",
+ "footer": "ERAU Prescott · Fall 2026",
+ "note": "The Word lab document is your main reference. This page is optional: use it if it helps you work through the lab.",
+ "checks": {
+  "b1": {
+   "mode": "expr",
+   "num": "float",
+   "vars": {},
+   "tol": 0.01,
+   "ref": [
+    "MSAvIDEuNQ=="
+   ]
+  },
+  "b2": {
+   "mode": "expr",
+   "num": "float",
+   "vars": {},
+   "tol": 1,
+   "ref": [
+    "MTAwMCAvIDEuNQ=="
+   ]
+  },
+  "b3": {
+   "mode": "expr",
+   "num": "float",
+   "vars": {},
+   "tol": 1,
+   "ref": [
+    "NTAwIC8gMS41"
+   ]
+  },
+  "b4": {
+   "mode": "expr",
+   "num": "float",
+   "vars": {},
+   "ref": [
+    "MTU="
+   ]
+  }
+ }
+}

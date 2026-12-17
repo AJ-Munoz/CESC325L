@@ -1,0 +1,737 @@
+{
+ "id": "lab03",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 3: Buttons and Serial",
+ "subtitle": "Asteroid Defense — Gatling Turrets",
+ "libraries": "PCA95x5 (by hideakitai), WiFiNINA. Install via Sketch → Include Library → Manage Libraries. Lab PCs reset nightly — reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Last week you launched the spacecraft and escaped the contested sector; for a few hours the stars were quiet. Then the proximity alarm triggered: an unexplored, dense, and fast-moving asteroid field, right in your flight path. Your navigation system can't plot a course through; the debris is too chaotic, too close. The only way through is to shoot a corridor."
+    },
+    {
+     "t": "p",
+     "text": "Your spacecraft is equipped with four gatling turrets: one on each quadrant. Each turret is controlled by a physical trigger button on the flight console. But the weapon control firmware was corrupted in the original micrometeorite strike. The turrets don't respond. The targeting computer is dark."
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes before the field reaches you."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "WEAPONS SYSTEM RECOVERY — PRIORITY ALPHA. The turret control subsystem operates through a single 8-bit weapon status register. Each turret maps to one bit: Turret 1 (bit 0), Turret 2 (bit 1), Turret 3 (bit 2), Turret 4 (bit 3). Turret 1 is hard-wired to a direct GPIO line; Turrets 2–4 are routed through an I2C port expander at bus address 0x20. Your orders: rebuild the weapon register logic using bitwise set, clear, toggle, and check operations. Connect the ground station command uplink via serial interface for remote fire control. Each turret must produce a distinct acoustic signature on discharge. At mission end, the targeting display must report the weapon register state in binary."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand all instructions in the mission briefing. That is the mission.*"
+    },
+    {
+     "t": "p",
+     "text": "Your mission has three objectives:"
+    },
+    {
+     "t": "p",
+     "text": "**1. Restore the trigger buttons:** read all four buttons from two different hardware interfaces and build a unified weapon status register using bitwise operations."
+    },
+    {
+     "t": "p",
+     "text": "**2. Connect the ground station uplink:** parse serial commands to arm, disarm, toggle, and fire turrets remotely."
+    },
+    {
+     "t": "p",
+     "text": "**3. Fire the turrets:** each turret produces a distinct buzzer tone. The serial console logs every action as combat telemetry."
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "The Four Buttons",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Your board has four physical buttons connected through two different interfaces:"
+    },
+    {
+     "t": "table",
+     "head": [
+      "Button",
+      "Hardware",
+      "Interface",
+      "Idle state",
+      "Pressed"
+     ],
+     "rows": [
+      [
+       "SW1 (right)",
+       "Pin A0",
+       "Direct GPIO",
+       "HIGH",
+       "LOW"
+      ],
+      [
+       "SW2 (left)",
+       "IO0_0 on U31",
+       "PCA9535 (0x20)",
+       "HIGH",
+       "LOW"
+      ],
+      [
+       "FRONT_SW",
+       "IO0_1 on U31",
+       "PCA9535 (0x20)",
+       "LOW",
+       "HIGH"
+      ],
+      [
+       "BACK_SW",
+       "IO0_2 on U31",
+       "PCA9535 (0x20)",
+       "LOW",
+       "HIGH"
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "SW1 and SW2 are active-LOW (pressed = LOW). FRONT_SW and BACK_SW are active-HIGH (pressed = HIGH). Your code must handle both polarities. This is common in real avionics: different subsystems use different logic conventions."
+    },
+    {
+     "t": "h",
+     "text": "The PCA9535 at Address 0x20",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "This is the same type of chip as the LED display (0x21), but at a different address. It manages buttons, sensor alerts, and two control outputs (SHT31 reset and proximity enable). The correct direction register is:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "muxU31.direction(0xFCFF);  // IO0: all inputs (0xFF), IO1: bits 0,1 outputs, rest inputs (0xFC)"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Reading all 16 pins at once: `uint16_t muxVal = muxU31.read();` returns a 16-bit value. Each bit corresponds to one pin."
+    },
+    {
+     "t": "h",
+     "text": "Bitwise Operations — Your Weapon Register",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "The weapon status register is a single byte. Each bit represents one turret:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "uint8_t weaponStatus = 0b00000000;  // all turrets disarmed",
+      "//                           ^^^^",
+      "//                           |||└─ bit 0: Turret 1 (SW1)",
+      "//                           ||└── bit 1: Turret 2 (SW2)",
+      "//                           |└─── bit 2: Turret 3 (FRONT_SW)",
+      "//                           └──── bit 3: Turret 4 (BACK_SW)"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "You control this register with four bitwise operations:"
+    },
+    {
+     "t": "table",
+     "head": [
+      "Operation",
+      "C expression",
+      "Effect",
+      "Example"
+     ],
+     "rows": [
+      [
+       "ARM (set bit)",
+       "weaponStatus |= (1 << n)",
+       "Turn ON turret n",
+       "n=2 → arm turret 3"
+      ],
+      [
+       "DISARM (clear)",
+       "weaponStatus &= ~(1 << n)",
+       "Turn OFF turret n",
+       "n=2 → disarm turret 3"
+      ],
+      [
+       "TOGGLE (flip)",
+       "weaponStatus ^= (1 << n)",
+       "Flip turret n",
+       "n=2 → toggle turret 3"
+      ],
+      [
+       "CHECK (test)",
+       "if (weaponStatus & (1 << n))",
+       "Is turret n armed?",
+       "n=2 → is turret 3 on?"
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "text": "These are the same operations from the past lectures; but now applied to inputs instead of outputs. The pattern is universal: set, clear, toggle, check. Every avionics system that manages discrete signals uses this pattern."
+    },
+    {
+     "t": "h",
+     "text": "Debouncing",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Mechanical buttons don't produce clean transitions; they bounce between HIGH and LOW for a few milliseconds when pressed. Without debouncing, a single press can register as 5–10 presses. Possible fix (the hard way): ignore presses that occur within a debounce window (e.g., 300 ms) of the last valid press:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "unsigned long lastPress = 0;",
+      "unsigned long debounceTime = 300;  // ms",
+      "",
+      "if (buttonPressed && (millis() - lastPress > debounceTime)) {",
+      "  lastPress = millis();",
+      "  // handle the press",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Serial as Ground Station Uplink",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "The Serial Monitor is your ground station. You type commands, and the spacecraft executes them. `Serial.available()` checks if a command has arrived, and `Serial.read()` reads one character. switch/case selects the action. This is the same pattern you used for `morseChar()` in Lab 1."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-pre-flight-system-check",
+   "title": "Part 0 — Pre-Flight: System Check",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Step 0.1: Create a new sketch called turrets",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Initialize both button interfaces:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <PCA95x5.h>",
+      "#include <WiFiNINA.h>    // needed for extra credit RGB LED",
+      "",
+      "#define RIGHT_BUTTON_PIN A0",
+      "#define BUZZ_PIN 2",
+      "",
+      "PCA9535 muxU31;",
+      "uint8_t weaponStatus = 0;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "  pinMode(RIGHT_BUTTON_PIN, INPUT);",
+      "  pinMode(BUZZ_PIN, OUTPUT);",
+      "",
+      "  Wire.begin();",
+      "  muxU31.attach(Wire, 0x20);",
+      "  muxU31.polarity(PCA95x5::Polarity::ORIGINAL_ALL);",
+      "  muxU31.direction(0xFCFF);  // all buttons as inputs",
+      "",
+      "  Serial.println(\"Weapon systems initializing...\");",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Step 0.2: Test each button",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "In `loop()`, read and print all four buttons to verify they work:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  // Turret 1: direct GPIO (active-LOW)",
+      "  if (!digitalRead(RIGHT_BUTTON_PIN)) Serial.println(\"SW1 pressed\");",
+      "",
+      "  // Turrets 2-4: PCA9535 (0x20)",
+      "  uint16_t muxVal = muxU31.read();",
+      "  if (!(muxVal & 0x0001)) Serial.println(\"SW2 pressed\");    // active-LOW",
+      "  if (muxVal & 0x0002) Serial.println(\"FRONT pressed\");     // active-HIGH",
+      "  if (muxVal & 0x0004) Serial.println(\"BACK pressed\");      // active-HIGH",
+      "  delay(200);  // temporary – remove after testing",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Press each button and verify the correct message appears."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Part 0",
+     "text": "All four buttons respond. Your trigger hardware is alive. Remove the `delay(200)` before proceeding."
+    }
+   ],
+   "lead": "Verify all four triggers respond before loading live ammunition."
+  },
+  {
+   "id": "part-1-arm-the-turrets",
+   "title": "Part 1 — Arm the Turrets",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 1.1: Read Turret 1 with edge detection",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Start with Turret 1 (SW1, direct GPIO, active-LOW). Track the previous state so each press registers exactly once (replace your loop with the one below):"
+    },
+    {
+     "t": "code",
+     "code": [
+      "bool lastSW1 = true;  // idle state is HIGH",
+      "uint8_t weaponStatus = 0;",
+      "",
+      "void loop() {",
+      "  bool sw1 = digitalRead(RIGHT_BUTTON_PIN);",
+      "",
+      "  // Turret 1: SW1 (active-LOW → pressed = LOW)",
+      "  if (!sw1 && lastSW1) {  // falling edge: was HIGH, now LOW",
+      "    weaponStatus ^= (1 << 0);  // toggle bit 0",
+      "    Serial.print(\"Turret 1: \");",
+      "    Serial.println((weaponStatus & 0x01) ? \"ARMED\" : \"disarmed\");",
+      "  }",
+      "  lastSW1 = sw1;  // save state for next loop",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Press SW1 repeatedly. Each press should toggle between ARMED and disarmed exactly once per press, no stuttering. Holding the button does nothing after the first toggle."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.2: Add Turrets 2, 3, and 4",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Now add the three PCA9535 buttons. Remember: SW2 is active-LOW (like SW1), but FRONT_SW and BACK_SW are active-HIGH."
+    },
+    {
+     "t": "p",
+     "text": "You need a `lastButton` variable for each turret. Write the logic for Turrets 2–4 following the pattern from Task 1.1. The key differences:"
+    },
+    {
+     "t": "p",
+     "text": "**Turret 2 (SW2):** active-LOW → `bool sw2 = !(muxVal & 0x0001);` then `if (sw2 && !lastSW2)`, toggle bit 1."
+    },
+    {
+     "t": "p",
+     "text": "**Turret 3 (FRONT_SW):** active-HIGH → `bool front = (muxVal & 0x0002);` then `if (front && !lastFront)`, toggle bit 2."
+    },
+    {
+     "t": "p",
+     "text": "**Turret 4 (BACK_SW):** active-HIGH → `bool back = (muxVal & 0x0004);` then `if (back && !lastBack)`, toggle bit 3."
+    },
+    {
+     "t": "p",
+     "text": "Consider the following example for the front button (better copy below this than replacing your loop!):"
+    },
+    {
+     "t": "code",
+     "code": [
+      "bool lastFront = false;  // idle state is LOW",
+      "void loop() {",
+      "  uint16_t muxVal = muxU31.read();",
+      "  bool front = (muxVal & 0x0002);  [[ask:a1|Why 0x0002?]]",
+      "",
+      "  // Turret 3: FRONT_SW (active-HIGH → pressed = HIGH)",
+      "  if (front && !lastFront) {  // rising edge: was LOW, now HIGH",
+      "    weaponStatus ^= (1 << 2);  // toggle bit 2",
+      "    Serial.print(\"Turret 3: \");",
+      "    Serial.println((weaponStatus & 0x04) ? \"ARMED\" : \"disarmed\");",
+      "  }",
+      "  lastFront = front;  // save state for next loop",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 1.3: Display the weapon register",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "After any button press, print the full weapon status in binary:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void printWeaponStatus() {",
+      "  Serial.print(\"Weapons: [\");",
+      "  for (int i = 3; i >= 0; i--) {",
+      "    Serial.print((weaponStatus >> i) & 1);",
+      "    if (i > 0) Serial.print(\" \");",
+      "  }",
+      "  Serial.print(\"] — \");",
+      "  // Print which turrets are armed",
+      "  for (int i = 0; i < 4; i++) {",
+      "    if (weaponStatus & (1 << i)) {",
+      "      Serial.print(\"T\"); Serial.print(i + 1); Serial.print(\" \");",
+      "    }",
+      "  }",
+      "  Serial.println();",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Call this function after every toggle. Your serial output should look like:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "Turret 1: ARMED",
+      "Weapons: [0 0 0 1] — T1",
+      "Turret 3: ARMED",
+      "Weapons: [0 1 0 1] — T1 T3",
+      "Turret 1: disarmed",
+      "Weapons: [0 1 0 0] — T3"
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "Open the Serial Monitor and press buttons in any combination. Watch the weapon register update in real time: four independent bits, each controlled by a physical trigger, and displayed as a binary status word. This is exactly how real avionics manage discrete switch states: one register, one bit per switch, bitwise operations to read and modify."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Part 1",
+     "text": "Show your instructor: toggle all four turrets independently, serial shows binary weapon register. Each press registers exactly once (debounced)."
+    }
+   ],
+   "lead": "Each button press arms or disarms one turret. The weapon register tracks the state."
+  },
+  {
+   "id": "part-2-ground-station-command-uplink",
+   "title": "Part 2 — Ground Station Command Uplink",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 2.1: Serial command parser",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Add a serial command interface in `loop()`. The ground station (you, typing in the Serial Monitor) can send commands to the spacecraft:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "// Inside loop(), before or after button reading:",
+      "while (Serial.available() > 0) {",
+      "  char cmd = Serial.read();",
+      "  switch (cmd) {",
+      "    case '1': weaponStatus ^= (1 << 0); break;  // toggle T1",
+      "    case '2': weaponStatus ^= (1 << 1); break;  // toggle T2",
+      "    case '3': [[gap:g1|case '3': ▢; break;]]; break;  // toggle T3",
+      "    case '4': [[gap:g2|case '4': ▢; break;]]; break;  // toggle T4",
+      "    case 'a': weaponStatus = 0x0F; break;        // arm ALL",
+      "    case 'd': [[gap:g3|case 'd': ▢; break;]]; break;        // disarm ALL",
+      "    case '\\n': break;  // ignore newline",
+      "    default:",
+      "      Serial.print(\"Unknown command: \");",
+      "      Serial.println(cmd);",
+      "  }",
+      "  printWeaponStatus();",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Type '1' in the Serial Monitor — Turret 1 toggles. Type 'a' — all four arm. Type 'd' — all disarm. The spacecraft responds to ground station commands."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Part 2",
+     "text": "Show your instructor: serial commands '1' through '4' toggle individual turrets, 'a' arms all, 'd' disarms all. The weapon register updates correctly."
+    }
+   ],
+   "lead": "Remote fire control from mission command. Type a character, the spacecraft obeys."
+  },
+  {
+   "id": "part-3-fire-the-turrets",
+   "title": "Part 3 — Fire the Turrets",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 3.1: Write a fire() function",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Include the case 'f': to fire all armed turrets. Turrets fire in sequence to avoid overloading the audio bus, and each turret produces a distinct tone:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void fire() {",
+      "  Serial.println(\">>> WEAPONS FREE <<<\");",
+      "  int freqs[] = {30, 60, 90, 120};  // Hz per turret",
+      "",
+      "  for (int i = 0; i < 4; i++) {",
+      "    if (weaponStatus & (1 << i)) {",
+      "      Serial.print(\"  Turret \"); Serial.print(i + 1);",
+      "      Serial.println(\" — FIRING\");",
+      "      tone(BUZZ_PIN, freqs[i], 200);",
+      "      delay(500);  // brief pause between turrets",
+      "    }",
+      "  }",
+      "  Serial.println(\">>> CEASE FIRE <<<\");",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Connect the 'f' case in your switch to call `fire()`. Type 'a' then 'f' — all four turrets fire in sequence, each with a different pitch. Try 'fff' and see what happens. Type 'd' then '13' to arm only turrets 1 and 3, then 'f' — only those two fire. Try any other combinations."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "Arm turrets 1 and 3. Type 'f'. You hear two distinct tones (30 Hz and 90 Hz) while turrets 2 and 4 stay silent. The serial log shows exactly which turrets were fired. You just built a selective fire control system using nothing but bitwise operations on a single byte. That byte is your weapon register. The same pattern manages hundreds of discrete switches on real aircraft."
+    }
+   ],
+   "lead": "Turrets armed. Targets acquired. Weapons free."
+  },
+  {
+   "id": "part-4-choose-your-mission-extension",
+   "title": "Part 4 — Choose Your Mission Extension",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Choose at least one mission, and for any mission of your choice, create another file — e.g. lab3_missionA."
+    },
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "Mission A: Rapid fire mode",
+       "text": "Hold a button to fire that turret continuously (tone repeats at 500ms intervals while pressed). Release to cease fire. Don’t use button debouncing!"
+      },
+      {
+       "id": "B",
+       "label": "Mission B: Asteroid counter",
+       "text": "Each fire command increments a kill counter. Display the count on serial. At 50 kills, print \"ASTEROID FIELD CLEARED — SAFE PASSAGE.\""
+      },
+      {
+       "id": "C",
+       "label": "Mission C: Targeting sequence",
+       "text": "Buttons must be pressed in a specific order to unlock a special weapon. Use a state machine (state variable in a SWITCH-CASE block) to track the sequence. Wrong button resets state to 0."
+      }
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Extra Credit (+5 pts): RGB Tactical Display",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "If your board has a working RGB LED (via WiFiNINA library), add visual weapon status:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "// Requires: #include <WiFiNINA.h> and pinMode for LEDR, LEDG, LEDB in setup",
+      "",
+      "if (weaponStatus == 0x0F) {",
+      "  digitalWrite(LEDR, HIGH);  // RED = all armed, danger",
+      "} else if (weaponStatus == 0x00) {",
+      "  digitalWrite(LEDG, HIGH);  // GREEN = all safe",
+      "} else {",
+      "  digitalWrite(LEDB, HIGH);  // BLUE = partially armed",
+      "}"
+     ]
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Final",
+     "text": "Show your instructor: your chosen extension running. Explain your weapon register logic."
+    }
+   ],
+   "lead": "The core weapon system is operational. Now make it yours."
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "Given weaponStatus = 0b00001010, which turrets are armed? Write the C++ expression to disarm Turret 4 (bit 3) without changing the others. What is the resulting binary value?"
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "Your board has four buttons, but they use two different interfaces (direct GPIO and PCA9535). Why can't all four buttons connect directly to the Arduino's pins? Name one reason a real spacecraft might use I2C port expanders for its switch panels."
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "SW1 and SW2 are active-LOW (pressed = LOW), but FRONT_SW and BACK_SW are active-HIGH (pressed = HIGH). Why might a hardware designer choose different polarities for different switches? How did your code handle this difference?"
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "Explain what weaponStatus ^= (1 << 2) does, step by step. What is (1 << 2) in binary? What does XOR with the status achieve? Why is XOR better than just setting the bit?"
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "The fire() function loops through bits 0–3 and checks each with weaponStatus & (1 << i). Explain why this works. What would happen if you used == instead of &?"
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q6",
+     "label": "Q6",
+     "text": "Include your complete final code. Annotate the weapon register operations, the debouncing logic, and the serial command parser with comments explaining what each does and why.",
+     "mono": true
+    },
+    {
+     "t": "q",
+     "id": "q7",
+     "label": "Q7",
+     "text": "In 3–5 sentences: what did you learn today? How do bitwise operations apply beyond weapon systems? Name one system on a real aircraft where discrete switch states are managed in a status register."
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both team members' names must be on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "digitalRead(pin)",
+       "Reads a digital pin. Returns HIGH or LOW."
+      ],
+      [
+       "muxU31.read()",
+       "Reads all 16 pins of the PCA9535 as a 16-bit value."
+      ],
+      [
+       "muxVal & 0x0004",
+       "Bitwise AND: isolates bit 2. Nonzero if that bit is HIGH."
+      ],
+      [
+       "status |= (1 << n)",
+       "Set bit n to 1 (arm). Other bits unchanged."
+      ],
+      [
+       "status &= ~(1 << n)",
+       "Clear bit n to 0 (disarm). Other bits unchanged."
+      ],
+      [
+       "status ^= (1 << n)",
+       "Toggle bit n (flip). XOR: 0→1, 1→0."
+      ],
+      [
+       "(1 << n)",
+       "Left shift: creates a mask with only bit n set. (1<<2) = 0b00000100."
+      ],
+      [
+       "Serial.available()",
+       "Returns number of characters waiting in the serial buffer."
+      ],
+      [
+       "Serial.read()",
+       "Reads one character from the serial buffer."
+      ],
+      [
+       "switch(cmd) { case 'A': ... }",
+       "Selects action based on character value. Same as Lab 1 morseChar()."
+      ],
+      [
+       "uint8_t",
+       "Unsigned 8-bit integer (0–255). One byte. Perfect for a status register."
+      ],
+      [
+       "0xFCFF",
+       "Direction register for PCA9535 at 0x20. Inputs where needed."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "Last week you launched the spacecraft. This week you defended it. Four buttons, one byte, bitwise logic, and you carved a corridor through an asteroid field. Every bit in that weapon register was yours to command. \nNext week, you'll navigate in deep space. The mission continues!"
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries"
+}

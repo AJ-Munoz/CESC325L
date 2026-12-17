@@ -1,0 +1,1010 @@
+{
+ "id": "lab02",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 2: Multiplexers, LED Display, Binary, HEX",
+ "subtitle": "Launch Sequencer — T-Minus Ten",
+ "libraries": "PCA95x5 (by hideakitai). Install via Sketch → Include Library → Manage Libraries. Lab PCs reset nightly — reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Your spacecraft's propulsion system is back online after last week's emergency repairs. Main engines have passed diagnostics. Fuel cells are charged. But the launch sequencer's 4-digit countdown display is dark; the micrometeorite impact scrambled its programming. Without a working countdown, there is no launch, and no launch, means no escape."
+    },
+    {
+     "t": "p",
+     "text": "The crew is waiting. The window is closing. You have 2 hours and 40 minutes."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "LAUNCH RECOVERY PROTOCOL — PRIORITY ALPHA. The forward display array has suffered a cascading bit-corruption event. All four multiplexed common-cathode LED registers are reading garbage. The segment-to-digit memory has been wiped clean. Reconstruct the digit-to-segment logic from first principles using direct hardware probing, and build a down-counter array [Digit3, Digit2, Digit1, Digit0] that decreases every 1000 milliseconds from T-minus 10 to zero. At T-0, unmask the engine ignition signal and confirm liftoff on the telemetry downlink."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand every word of the briefing above. That is the mission.*"
+    },
+    {
+     "t": "p",
+     "text": "Your mission has three objectives:"
+    },
+    {
+     "t": "p",
+     "text": "**1. Decode the display hardware:** figure out how binary values map to the seven segments of each digit. The display speaks in bits; you need to learn its language."
+    },
+    {
+     "t": "p",
+     "text": "**2. Build a digit lookup table:** create an array that translates any number (0–9) into the correct segment pattern. This is the Rosetta Stone between your code and the display."
+    },
+    {
+     "t": "p",
+     "text": "**3. Program the launch countdown:** T-10, T-9, T-8... all the way to T-0, with engine ignition at zero. Every rocket launch in history has counted down this way, from Apollo to Falcon 9."
+    },
+    {
+     "t": "p",
+     "text": "By the end of this lab, your display will count down to zero and the spacecraft will launch."
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "The 7-Segment Display",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "A 7-segment display is made of seven LED bars (segments **a** through **g**) plus a decimal point (**dp**). By turning specific segments ON or OFF, you can display any digit 0–9. Each segment is controlled by one bit in a byte:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "Upper byte:    dp  g  f  e  d  c  b  a",
+      "Bit position:   7  6  5  4  3  2  1  0"
+     ]
+    },
+    {
+     "t": "img",
+     "src": "media/lab02_fig1.png",
+     "alt": ""
+    },
+    {
+     "t": "p",
+     "text": "**Figure 1.** 7-Segment Display (image from the internet)"
+    },
+    {
+     "t": "p",
+     "text": "A bit value of 1 turns a segment ON, see Fig. 1. A bit value of 0 turns it OFF. For example, to display the digit \"1\", you need segments b and c (the two vertical bars on the right). That means bits 1 and 2 are ON, everything else OFF: 00000110 in binary = 0x06 in hexadecimal."
+    },
+    {
+     "t": "h",
+     "text": "The PCA9535 I2C Port Expander",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Your Nano Connect doesn't have enough pins to drive a 4-digit display directly. Instead, it uses a PCA9535 chip, this is, an I2C port expander that provides 16 extra I/O pins controlled over just two wires (SDA and SCL). The chip sits at I2C address 0x21 on your board."
+    },
+    {
+     "t": "p",
+     "text": "The PCA9535 takes a 16-bit value (two bytes) via the command `LEDmux.write(0xSSDD)`:"
+    },
+    {
+     "t": "p",
+     "text": "**Upper byte (SS):** controls which segments are lit (a–g + dp). This is the digit's shape."
+    },
+    {
+     "t": "p",
+     "text": "**Lower byte (DD):** controls which of the four-digit positions is active. This selects where the shape appears."
+    },
+    {
+     "t": "p",
+     "text": "To display a number, you combine: segment pattern (upper) + digit position (lower). For example, `LEDmux.write(0x3F0E)` means: upper byte 0x3F = segments a,b,c,d,e,f = digit \"0\", shown at position BIT0 (lower byte 0x0E = 0b00001110)."
+    },
+    {
+     "t": "h",
+     "text": "Digit Position Select (Active-Low)",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "The four-digit positions use active-low logic: a 0 bit activates that digit; a 1 bit deactivates it. All 1s (0x0F) means all digits OFF (used for anti-ghosting between updates):"
+    },
+    {
+     "t": "table",
+     "head": [
+      "Position",
+      "POS[3] (left)",
+      "POS[2]",
+      "POS[1]",
+      "POS[0] (right)"
+     ],
+     "rows": [
+      [
+       "Lower byte",
+       "0x0E",
+       "0x0D",
+       "0x0B",
+       "0x07"
+      ],
+      [
+       "Binary",
+       "0000 1110",
+       "0000 1101",
+       "0000 1011",
+       "0000 0111"
+      ],
+      [
+       "Active-low bit",
+       "BIT0 = 0",
+       "BIT1 = 0",
+       "BIT2 = 0",
+       "BIT3 = 0"
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The digit position selector is simply the array:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "uint16 POS[] = {0x07, 0x0B, 0x0D, 0x0E};"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Anti-Ghosting",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Because the upper and lower bytes don't change simultaneously, a brief flash of the wrong pattern can appear. The fix: write 0x000F (all segments off, all digits off) before writing each new digit. This clears the display between updates."
+    },
+    {
+     "t": "h",
+     "text": "Showing Multiple Digits",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Only one digit position can be active at a time. To show \"1234\", you rapidly cycle through all four positions. This is, display \"1\" on POS[3], then \"2\" on POS[2], then \"3\" on POS[1], then \"4\" on POS[0], then repeat. If you cycle fast enough (>100 Hz), your eye perceives all four digits lit simultaneously."
+    },
+    {
+     "t": "h",
+     "text": "Extracting Individual Digits with Modulus",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "To display a multi-digit number like 1234, you need to extract each digit separately:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "thousands = count / 1000;          // 1234 / 1000 = 1",
+      "hundreds  = (count / 100) % 10;    // (1234 / 100) % 10 = 2",
+      "tens      = (count / 10) % 10;     // (1234 / 10) % 10 = 3",
+      "ones      = count % 10;            // 1234 % 10 = 4"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The % operator (modulus) gives the remainder after division. This is how every digital clock, odometer, and countdown display extract digits from a number."
+    },
+    {
+     "t": "h",
+     "text": "Segment Map Reference",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "This table shows which segments are ON (1) for each digit, and the resulting hex value for the upper byte. Green cells indicate active segments."
+    },
+    {
+     "t": "table",
+     "head": [
+      "Segment",
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+      "g",
+      "dp",
+      "HEX"
+     ],
+     "rows": [
+      [
+       "Bit position",
+       "0",
+       "1",
+       "2",
+       "3",
+       "4",
+       "5",
+       "6",
+       "7",
+       "—"
+      ],
+      [
+       "Digit 0",
+       "1",
+       "1",
+       "1",
+       "1",
+       "1",
+       "1",
+       "0",
+       "0",
+       "0x3F"
+      ],
+      [
+       "Digit 1",
+       "0",
+       "1",
+       "1",
+       "0",
+       "0",
+       "0",
+       "0",
+       "0",
+       "0x06"
+      ],
+      [
+       "Digit 2",
+       "1",
+       "1",
+       "0",
+       "1",
+       "1",
+       "0",
+       "1",
+       "0",
+       "0x5B"
+      ],
+      [
+       "Digit 3",
+       "1",
+       "1",
+       "1",
+       "1",
+       "0",
+       "0",
+       "1",
+       "0",
+       "0x4F"
+      ],
+      [
+       "Digit 4",
+       "0",
+       "1",
+       "1",
+       "0",
+       "0",
+       "1",
+       "1",
+       "0",
+       "0x66"
+      ],
+      [
+       "Digit 5",
+       "1",
+       "0",
+       "1",
+       "1",
+       "0",
+       "1",
+       "1",
+       "0",
+       "0x6D"
+      ],
+      [
+       "Digit 6",
+       "1",
+       "0",
+       "1",
+       "1",
+       "1",
+       "1",
+       "1",
+       "0",
+       "0x7D"
+      ],
+      [
+       "Digit 7",
+       "1",
+       "1",
+       "1",
+       "0",
+       "0",
+       "0",
+       "0",
+       "0",
+       "0x07"
+      ],
+      [
+       "Digit 8",
+       "1",
+       "1",
+       "1",
+       "1",
+       "1",
+       "1",
+       "1",
+       "0",
+       "0x7F"
+      ],
+      [
+       "Digit 9",
+       "1",
+       "1",
+       "1",
+       "1",
+       "0",
+       "1",
+       "1",
+       "0",
+       "0x6F"
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Key insight",
+     "text": "Each row is one entry in SEG[]. For example, digit \"0\" lights segments a,b,c,d,e,f → hex 0x3F → SEG[0] = 0x3F00."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-pre-flight-system-check",
+   "title": "Part 0 — Pre-Flight: System Check",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Step 0.1: Create a new sketch and call it count_down",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Start with this boilerplate to initialize the PCA9535 (Don’t forget to install the library PCA95x5.h). This is the same for every lab that uses the multiplexer:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <PCA95x5.h>",
+      "PCA9535 LEDmux;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "  Wire.begin();",
+      "  LEDmux.attach(Wire, 0x21);  // I2C address of the LED PCA9535",
+      "  LEDmux.polarity(PCA95x5::Polarity::ORIGINAL_ALL);",
+      "  LEDmux.direction(0x0010);   // all pins as outputs except pin 4",
+      "  Serial.println(\"Launch sequencer online.\");",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Step 0.2: Light up all segments",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "In loop(), write a test pattern that turns on every segment of every digit:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  LEDmux.write(0x000F);   // anti-ghost: all off",
+      "  LEDmux.write(0xFF0E);   // all segments ON, digit 1",
+      "  LEDmux.write(0x000F);   // anti-ghost: all off",
+      "  LEDmux.write(0xFF0D);   // all segments ON, digit 2",
+      "  LEDmux.write(0x000F);   // anti-ghost: all off",
+      "  LEDmux.write(0xFF0B);   // all segments ON, digit 3",
+      "  LEDmux.write(0x000F);   // anti-ghost: all off",
+      "  LEDmux.write(0xFF07);   // all segments ON, digit 4",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. All four digits should display \"8.\" (all segments lit)."
+    },
+    {
+     "t": "p",
+     "text": "If any digit is dark or shows the wrong pattern, call your instructor."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Part 0",
+     "text": "Four \"8.\" digits glowing. Your display hardware is alive.",
+     "pw": "apogee-66"
+    }
+   ],
+   "lead": "Before launch, verify all systems. The display hardware is pre-wired; you don't need to connect anything."
+  },
+  {
+   "id": "part-1-decode-the-display",
+   "title": "Part 1 — Decode the Display",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 1.1: Light one segment",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Pick any digit position; for example, `0x000E` (leftmost). `Write LEDmux.write(0x0100 + 0x000E)` inside the `loop()` function (use anti-ghosting and delete all the other lines). What segment lights up? Record it! Now try these shapes: 0x0200, 0x0400, 0x0800, 0x1000, 0x2000, 0x4000, 0x8000. Each value has exactly one bit set in the upper byte, so exactly one segment lights up."
+    },
+    {
+     "t": "code",
+     "code": [
+      "LEDmux.write(0x0100 + 0x0B);  [[ask:a1|only BIT3 → which segment (a-g or dp)?]]"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Fill out this table in your lab report (try picking a different position for each row):"
+    },
+    {
+     "t": "table",
+     "head": [
+      "Hex value",
+      "Binary value (Upper Nibble)",
+      "Segment (a—g and dp)",
+      "POS[] (Up to you)"
+     ],
+     "rows": [
+      [
+       "0x0100",
+       "",
+       "",
+       "Try BIT3 = 0x07"
+      ],
+      [
+       "0x0200",
+       "",
+       "",
+       ""
+      ],
+      [
+       "0x0400",
+       "",
+       "",
+       ""
+      ],
+      [
+       "0x0800",
+       "",
+       "",
+       ""
+      ],
+      [
+       "0x1000",
+       "",
+       "",
+       "Try BIT2 = ?"
+      ],
+      [
+       "0x2000",
+       "",
+       "",
+       ""
+      ],
+      [
+       "0x4000",
+       "",
+       "",
+       ""
+      ],
+      [
+       "0x8000",
+       "",
+       "",
+       ""
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "You reverse-engineered the display hardware without a datasheet, without a schematic; still, you figured out which bit controls which segment by systematic experimentation. That's how engineers characterize unfamiliar hardware in the real-world."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.2: Compose a digit",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Now combine bits. To display \"7\", you need segments a, b, and c (top bar + right side). From your table, find the bit values for a, b, and c. OR them together: 0x01 | 0x02 | 0x04 = 0x07. Verify: write `LEDmux.write(0x070E)`. Does it show \"7\"?"
+    },
+    {
+     "t": "p",
+     "text": "Compose the patterns for digits \"0\" through \"9\" using your segment map. Verify each one on the display."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Part 1",
+     "text": "Show your instructor: display any requested single digit (they'll pick one). You can compose segment patterns from your map.",
+     "pw": "payload-40"
+    }
+   ],
+   "lead": "The display speaks in bits. You need to learn its language one segment at a time."
+  },
+  {
+   "id": "part-2-build-the-lookup-table",
+   "title": "Part 2 — Build the Lookup Table",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 2.1: Create the SEGMENT array",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Using the hex values, verified in Part 1, create an array that stores the segment pattern for each digit 0–9, shifted to the upper byte:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "uint16_t SEG[] = {",
+      "  0x3F00,  // 0: segments a,b,c,d,e,f",
+      "  0x0600,  // 1: segments b,c",
+      "  0x5B00,  // 2: segments a,b,d,e,g",
+      "  0x4F00,  // 3: segments a,b,c,d,g",
+      "  0x6600,  // 4: segments b,c,f,g",
+      "  0x6D00,  // 5: segments a,c,d,f,g",
+      "  0x7D00,  // 6: segments a,c,d,e,f,g",
+      "  0x0700,  // 7: segments a,b,c",
+      "  0x7F00,  // 8: segments a,b,c,d,e,f,g",
+      "  0x6F00,  // 9: segments a,b,c,d,f,g",
+      "};"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**Note:** the segment hex is shifted left by 8 bits (multiplied by 0x100) because it occupies the upper byte of the 16-bit PCA9535 register. 0x3F becomes 0x3F00."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.2: Create the position array",
+     "lv": 3
+    },
+    {
+     "t": "code",
+     "code": [
+      "uint16_t POS[] = {0x0007, 0x000B, 0x000D, 0x000E};",
+      "// POS[0] = rightmost digit (ones), POS[3] = leftmost digit (thousands)"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 2.3: Display any digit at any position",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Now you can display any digit at any position with one line:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "LEDmux.write(0x000F);                // anti-ghost",
+      "LEDmux.write(SEG[5] + POS[0]);       // display '5' at rightmost position"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Verify: display \"2026\" using four write calls with your arrays. This is your spacecraft's commissioning year."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Part 2",
+     "text": "Show your instructor: \"2026\" on the display using SEG[] and POS[] arrays.\n\nNo hardcoded hex values are allowed! Only array lookups.",
+     "pw": "meteor-18"
+    }
+   ],
+   "lead": "A lookup table turns a number into a segment pattern instantly — no calculation needed at runtime."
+  },
+  {
+   "id": "part-3-launch-countdown",
+   "title": "Part 3 — Launch Countdown",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 3.1: Countdown from 10 to 0",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Implement a countdown from 0010 to 0000 that decrements once per second. Use `millis()` for:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  static int count = 10; // try deleting static",
+      "  static unsigned long lastUpdate = millis();",
+      "",
+      "  // Update count every 1000 ms",
+      "  if (millis() - lastUpdate > 1000) {",
+      "    lastUpdate = millis();",
+      "    if (count > 0) count--;",
+      "  }",
+      "",
+      "  // Extract digits using modulus",
+      "  int thousands = [[gap:g1|int thousands = ▢]]",
+      "  int hundreds  = [[gap:g2|int hundreds  = ▢]]",
+      "  int tens      = (count / 10) % 10;",
+      "  int ones      = count % 10;",
+      "",
+      "  // Multiplex: rapidly cycle through all 4-digit positions",
+      "  LEDmux.write(0x000F);",
+      "  LEDmux.write([[gap:g3|LEDmux.write(▢);]]);",
+      "  LEDmux.write(0x000F);",
+      "  LEDmux.write([[gap:g4|LEDmux.write(▢);]]);",
+      "  LEDmux.write(0x000F);",
+      "  LEDmux.write(SEG[tens] + POS[1]);",
+      "  LEDmux.write(0x000F);",
+      "  LEDmux.write(SEG[ones] + POS[0]);",
+      "}"
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "Watch the display count down: 0010... 0009... 0008... That's the same countdown sequence you've seen on every rocket launch. You just programmed it. The modulus operator extracts each digit exactly like a mechanical odometer does. The ones digit changes every count, tens every 10 counts, hundreds every 100."
+    },
+    {
+     "t": "h",
+     "text": "Task 3.2: Add engine ignition",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "At T-0, something should happen. Add a buzzer and serial telemetry:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#define BUZZ_PIN 2",
+      "",
+      "// In setup():",
+      "pinMode(BUZZ_PIN, OUTPUT);",
+      "",
+      "// Inside your countdown if-block, when count reaches 0:",
+      "if (count == 0) {",
+      "  int freq = 100, duration = 4000;",
+      "  tone(BUZZ_PIN, freq, duration);  // deep rumble: engine ignition",
+      "  Serial.println(\">>> IGNITION. LIFTOFF.\");",
+      "  count = -1;",
+      "}",
+      "while(count<0);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "For improved realism, add descending tones as each second ticks:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "[[ask:a2|Each time count decrements: where do you include this?]]",
+      "int freq = 800 - count * 50;   // higher pitch at T-10, lower at T-1",
+      "tone(BUZZ_PIN, freq, 100);     // short beep of 100ms",
+      "Serial.print(\"T-\"); Serial.println(count);"
+     ]
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Part 3",
+     "text": "Show your instructor: Countdown from T-10 to T-0 with buzzer tones and \"LIFTOFF\" on serial. The launch sequence is complete.",
+     "pw": "servo-93"
+    }
+   ],
+   "lead": "\"All stations, this is Launch Director: Begin terminal countdown sequence — T-minus ten seconds.\""
+  },
+  {
+   "id": "part-4-choose-your-mission-extension",
+   "title": "Part 4 — Choose Your Mission Extension",
+   "blocks": [
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "Mission A: Fuel gauge",
+       "text": "Count DOWN from 9999 (or any other number) as fuel burns. Set burn rate changing the condition millis() - lastUpdate > 1000. Display flashes when fuel drops below 500."
+      },
+      {
+       "id": "B",
+       "label": "Mission B: Mission elapsed timer",
+       "text": "Count UP from 0000 after liftoff. Use the decimal point as a colon separator to show MM.SS format (minutes.seconds)."
+      },
+      {
+       "id": "C",
+       "label": "Mission C: Altitude climb",
+       "text": "Count UP from 0000 using the numbers in the Fibonacci sequence: 0, 1, 1, 2 (1+1), 3 (1+2), 5 (2+3), … , sum of two previous numbers"
+      }
+     ]
+    },
+    {
+     "t": "check",
+     "id": "c5",
+     "name": "Final",
+     "text": "Show your instructor your chosen extension running. Explain your code. The mission is yours.",
+     "pw": "nebula-19"
+    }
+   ],
+   "lead": "The core countdown is complete. Now make it yours. Choose one of the following extensions, or propose your own to your instructor:"
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "Draw a 7-segment digit and label segments a through g. Which segments are ON to display \"4\"? Write the binary byte and convert it to hex.\n\nSegment Discovery"
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "Consider the segment discovery table from Task 1.1. Did the mapping match what you expected from the lecture?"
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "The PCA9535 is at I2C address 0x21. What does \"I2C address\" mean? Why do different chips on the same bus need different addresses?"
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "Explain in your own words what LEDmux.write(0x6D0B) does. Break down the upper byte and lower byte separately. What digit is displayed, and at which position?"
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Why do we write 0x000F between every digit update? What happens if you remove these anti-ghosting lines?"
+    },
+    {
+     "t": "q",
+     "id": "q6",
+     "label": "Q6",
+     "text": "Explain how count % 10 extracts the ones digit from any number. What does (count / 10) % 10 extract? Give an example with count = 4726."
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q7",
+     "label": "Q7",
+     "text": "Include your final countdown code. Annotate the POS[] array, the modulus extraction, and the millis() timing with comments explaining what each does and why.",
+     "mono": true
+    },
+    {
+     "t": "q",
+     "id": "q8",
+     "label": "Q8",
+     "text": "What did you learn today? Name one real system that uses a 7-segment display or multiplexed display. How does the concept of a lookup table appear in engineering beyond displays?"
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both team members' names must be on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "#include <PCA95x5.h>",
+       "Includes the PCA9535 I2C port expander library."
+      ],
+      [
+       "LEDmux.attach(Wire, 0x21)",
+       "Connects to the PCA9535 at I2C address 0x21."
+      ],
+      [
+       "LEDmux.write(0xSSDD)",
+       "Writes 16 bits: upper byte SS = segments, lower byte DD = digit select."
+      ],
+      [
+       "LEDmux.direction(0x0010)",
+       "Sets pin directions: 0 = output, 1 = input. 0x0010 = pin 4 input, rest outputs."
+      ],
+      [
+       "uint16_t",
+       "Unsigned 16-bit integer type (0 to 65535). Used for PCA9535 register values."
+      ],
+      [
+       "array[index]",
+       "Access element at position 'index' (starting from 0). SEG[5] = pattern for \"5\"."
+      ],
+      [
+       "count % 10",
+       "Modulus: remainder after dividing by 10. Extracts the ones digit."
+      ],
+      [
+       "(count / 10) % 10",
+       "Integer division then modulus. Extracts the tens digit."
+      ],
+      [
+       "millis()",
+       "Milliseconds since power-on. Use for non-blocking timing instead of delay()."
+      ],
+      [
+       "tone(pin, freq, dur)",
+       "Plays a square wave at freq Hz for dur milliseconds on the given pin."
+      ],
+      [
+       "0x000F",
+       "Anti-ghosting: all segments OFF, all digits OFF. Write before each digit update."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "Last week you built an emergency beacon. This week you launched the spacecraft. Every digit on that display was placed there by YOUR code: bits you chose, patterns you mapped, timing you controlled.\n\nNext week, you'll defend your starship. The mission continues!"
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries",
+ "footer": "ERAU Prescott · Fall 2026",
+ "note": "The Word lab document is your main reference. This page is optional: use it if it helps you work through the lab.",
+ "checks": {
+  "g1": {
+   "mode": "expr",
+   "num": "int",
+   "lhs": "thousands",
+   "vars": {
+    "count": [
+     0,
+     7,
+     10,
+     999,
+     1000,
+     1234,
+     9876
+    ]
+   },
+   "ref": [
+    "KGNvdW50IC8gMTAwMCkgJSAxMA=="
+   ]
+  },
+  "g2": {
+   "mode": "expr",
+   "num": "int",
+   "lhs": "hundreds",
+   "vars": {
+    "count": [
+     0,
+     7,
+     10,
+     99,
+     100,
+     1234,
+     9876
+    ]
+   },
+   "ref": [
+    "KGNvdW50IC8gMTAwKSAlIDEw"
+   ]
+  },
+  "g3": {
+   "mode": "expr",
+   "num": "int",
+   "vars": {
+    "thousands": [
+     0,
+     1,
+     5,
+     9
+    ],
+    "SEG": [
+     16128,
+     1536,
+     23296,
+     20224,
+     26112,
+     27904,
+     32000,
+     1792,
+     32512,
+     28416
+    ],
+    "POS": [
+     7,
+     11,
+     13,
+     14
+    ]
+   },
+   "ref": [
+    "U0VHW3Rob3VzYW5kc10gKyBQT1NbM10="
+   ]
+  },
+  "g4": {
+   "mode": "expr",
+   "num": "int",
+   "vars": {
+    "hundreds": [
+     0,
+     2,
+     5,
+     9
+    ],
+    "SEG": [
+     16128,
+     1536,
+     23296,
+     20224,
+     26112,
+     27904,
+     32000,
+     1792,
+     32512,
+     28416
+    ],
+    "POS": [
+     7,
+     11,
+     13,
+     14
+    ]
+   },
+   "ref": [
+    "U0VHW2h1bmRyZWRzXSArIFBPU1syXQ=="
+   ]
+  }
+ }
+}

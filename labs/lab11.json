@@ -1,0 +1,1031 @@
+{
+ "id": "lab11",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 11: Diagnostics",
+ "subtitle": "Pre-Flight Checkout: Certifying a Vehicle for Another Mission",
+ "libraries": "PCA95x5 (hideakitai), Anitracks_ADS7142, Arduino_LSM6DSOX, QMC5883LCompass (MPrograms), VL6180X (Pololu), Adafruit_GFX, Adafruit_ST7789, Adafruit_NeoPixel 1.15.0, Servo, WiFiNINA. No new libraries this week; every one of these was installed in an earlier lab. Lab PCs reset nightly, so reinstall through Sketch > Include Library > Manage Libraries if the build fails.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "You came back as a hero! The vehicle you rebuilt carried you home, to AstroEagle, on a trajectory nobody at the thought was still open: beacon, launch sequencer, turrets, navigation display, sensor payload, inertial guidance, thrusters, autopilot, downlink. Over ten weeks, you repaired and configured one system at a time and then executed the landing."
+    },
+    {
+     "t": "p",
+     "text": "The company took notice of you, and the letter arrived two weeks later; it didn't offer you a bigger welder, but rather the position of *\"Associate Manager of Vehicle Certification at Event Horizon Propulsion Labs.\"*"
+    },
+    {
+     "t": "p",
+     "text": "You are no longer the person who makes the systems work; you are now the person who decides whether it flies. There are vehicles in the operations Lab waiting for release to the next Alpha Centauri run, and nothing can be repaired during the hibernation travel. A spare sensor was quoted at one human lifetime, expedited!"
+    },
+    {
+     "t": "p",
+     "text": "The Software Group has delivered a checkout tool. *You did not write it, and you will not rewrite it!* Today you receive it, read enough to know what you have accepted, establish the limits against which it is evaluated, run it on real hardware, and sign off on the result; or you refuse to do so (you have full authority now)."
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes. Certify the vehicle."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "PRE-FLIGHT CERTIFICATION: BUILT-IN TEST AND OPERATOR-PROMPTED CHECKOUT. The vehicle shall execute a power-on I2C roll call and report which subsystems acknowledge. Thirteen functional tests shall then run from a single checklist: automatic tests where the vehicle can judge itself, operator-prompted tests where it cannot. Every test shall return one Boolean, evaluated against an acceptance limit held in the checklist and not in the test. Test declarations shall reside in a header guarded by `#pragma once`; their definitions shall reside in a separate implementation file and shall be resolved at link time. A consolidated health report shall be rendered on the navigation display and streamed down the serial link, terminating in a single disposition: CERTIFIED or GROUNDED. NASA calls the full chain FDIR: Fault Detection, Isolation and Recovery."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand every term in the mission briefing. That is the mission.*"
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "What a Manager Signs",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "An engineer asks whether a thing works, but a manager asks whether it is fit to be released, which is a different question with a different answer. Fitness needs three artifacts: a test procedure that says what will be checked, acceptance limits that say what counts as passing, and a disposition that says what happens next. You are about to produce all three, and your name goes on the third one."
+    },
+    {
+     "t": "p",
+     "text": "This is the reason the tool arrives split across three files instead of one. The engineering and the judgement are kept apart, so that the person who signs can read the procedure without reading the drivers."
+    },
+    {
+     "t": "h",
+     "text": "Two Kinds of Tests",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "A system can detect certain faults on its own. An I2C scan queries each address to check for the presence of a device; if a chip fails to respond, the scanning system detects it without external assistance. This is an automated test that the vehicle performs faster and more reliably than you could."
+    },
+    {
+     "t": "p",
+     "text": "A buzzer playing a tone into an empty room is a different problem. The microcontroller has no ears, so it cannot know whether the tone was right, was loud enough, or happened at all. Someone must listen. That is an operator-prompted test, and today that someone is you."
+    },
+    {
+     "t": "p",
+     "text": "The Nano module features a PDM microphone, which this course hasn't mentioned even once; that would allow for automating the buzzer test. The software team promised exactly that but failed to deliver. In the second part, you will encounter the ghost of that promise (may you fix it?)."
+    },
+    {
+     "t": "p",
+     "text": "Every maintenance manual in aviation is organized around this line. Automatic tests run at power-up and the pilot sees a summary; operator-prompted tests are the walkaround, where a human checks what the machine cannot check about itself."
+    },
+    {
+     "t": "h",
+     "text": "FDIR: Fault Detection, Isolation and Recovery",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "NASA's framework for handling failure has three steps. Detection: something is wrong. Isolation: which thing, and only that thing. Recovery: keep flying anyway. Today you do the first two. Recovery is what the final project is for."
+    },
+    {
+     "t": "p",
+     "text": "Isolation is the step most checkouts get wrong. One missing chip can produce five failing tests, and a report with five failures in it sends a technician looking in five places. This tool first performs a roll call, and each test verifies that its corresponding device has responded before interacting with it; in this way, an absent component fails in a unique and honest manner."
+    },
+    {
+     "t": "p",
+     "text": "**Three Files, One Program**"
+    },
+    {
+     "t": "p",
+     "text": "Open the folder and you will find four files. Three of them compile together into a single program, and they are split the way they are for a reason you are about to use."
+    },
+    {
+     "t": "table",
+     "head": [
+      "File",
+      "What it holds",
+      "The hangar equivalent",
+      "May you edit it?"
+     ],
+     "rows": [
+      [
+       "preflight.ino",
+       "The checklist. Vehicle ID, acceptance limits, one line per test, in the order they run.",
+       "The test procedure you sign",
+       "Yes. This is your file."
+      ],
+      [
+       "myFunctions.ino",
+       "The implementation. Every function the checklist calls, including all thirteen tests.",
+       "The test equipment itself",
+       "Read it. Don’t rewrite it."
+      ],
+      [
+       "preflight.h",
+       "The contract. Pins, addresses, hardware objects, and one declaration per function.",
+       "The interface control document",
+       "No. Do not edit."
+      ],
+      [
+       "README.txt",
+       "The delivery notes from the Software Group.",
+       "The paperwork in the crate",
+       "Not part of the build."
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The Arduino IDE shows those three as tabs, which makes them look like three programs. They are not. The IDE pastes every .ino file in the folder together, in order, into one program before it compiles anything. That is why preflight.ino can call a function whose body sits two hundred lines away in another tab, and why the limits you set at the top of the checklist are visible to code you never opened."
+    },
+    {
+     "t": "h",
+     "text": "Declaration and Definition",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "A line like this, in preflight.h, is a declaration:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "bool testMotors();     // Lab 8   straight, then a spin -- PIT MODE ONLY"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "It promises that a function with that name, taking no arguments and returning a bool, exists somewhere. It does not say where and it does and how. The definition is in myFunctions.ino and runs about twenty lines."
+    },
+    {
+     "t": "p",
+     "text": "That separation is the whole trick, and it is what lets a supplier hand you working software you have never read. The checklist compiles because the header made a promise. It runs because somebody kept it. When the promise is broken, the failure arrives at a very specific moment with a very specific error message, and Part 2 makes you go and look at it."
+    },
+    {
+     "t": "h",
+     "text": "One Function Standing on Another",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Almost nothing in this tool does its own work. Each function performs one small conversion and hands the job to the layer below it, and the motor test is the clearest case: four names deep, from a line you can read to a voltage on a pin."
+    },
+    {
+     "t": "code",
+     "code": [
+      "testMotors()          decides whether the drive system is airworthy",
+      "  driveVehicle()      turns \"go forward\" into \"what each wheel does\"",
+      "    driveMotors()     turns wheel commands into four PWM channels",
+      "      analogWrite()   turns a number into a voltage"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The middle layer is the one worth reading, because it is the kinematics from Lab 8 running in production. A differential drive has two wheels and no steering, so what the vehicle does and what the wheels do are two different descriptions of the same motion:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "v = (pwm_left + pwm_right) / 2        forward velocity",
+      "w = (pwm_right - pwm_left) / K        turn rate"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "A checkout commands the vehicle, not the wheels, so it needs those equations solved the other way round. That is the inverse kinematics, and it is the entire body of `driveVehicle()`:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "pwm_left  = v - K*w/2",
+      "pwm_right = v + K*w/2"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Notice what that function doesn’t do: it never touches a pin, and it holds no opinion about whether anything passed. It converts one description of motion into another and calls the layer below. Every function in this package is built that way, which is why one can read `testMotors()` and understand what it decides."
+    },
+    {
+     "t": "p",
+     "text": "Layering also buys a better test. Commanding both wheels forward is weak, because a differential channel that is stuck or swapped can hide inside a straight line. Commanding a turn rate with v set to zero forces the wheels apart and leaves that fault nowhere to hide."
+    },
+    {
+     "t": "h",
+     "text": "What a Checkout Does Not Test",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Thirteen tests cover ten weeks of hardware. That is not an oversight, it is a boundary, and knowing where your coverage stops is part of owning a test procedure."
+    },
+    {
+     "t": "p",
+     "text": "Peak detection and control are algorithms, not devices. There is no address on the bus to knock on for a PID loop and no operator action that makes one respond. What a component checkout can do is confirm every part a controller depends on: the compass reads, the wheels turn, the signs are the right way round. What it cannot do is close the loop, and a loop can fail with every single component healthy, because a gain with the wrong sign drives the error away from zero instead of toward it."
+    },
+    {
+     "t": "p",
+     "text": "Confirming that the wheels must be resting on the ground, which is exactly the opposite of the locking required by the engine test. Aviation lives with the same split: gate checks, taxi checks, flight checks, and some things genuinely cannot be confirmed at the gate. If you want to close that gap, Part 4 is where you do it, and you will be writing the controller yourself."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-take-delivery",
+   "title": "Part 0 — Take Delivery",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "For ten weeks, you were provided with code in the document. This week the code arrives as a folder from somebody else, with a README and no explanation — the very same day-to-day style."
+    },
+    {
+     "t": "p",
+     "text": "Download Lab11_Preflight.zip from Canvas and unzip it somewhere you can find again. Keep all four files together in a folder named preflight. Open preflight.ino; the others open beside it as tabs."
+    },
+    {
+     "t": "h",
+     "text": "Task 0.1: Log the vehicle and upload",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Find the line near the top of the checklist and put your board number in it. Everything the tool prints today will carry that number, which is the difference between a record and a note."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#define VEHICLE_ID       \"EH-042\"     // put your board number here"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload. Open the Serial Monitor at 115200 baud before the three second delay runs out (if you miss it, just reset the board). The TFT shows you what is happening; the serial log is what you keep. Every measured value in this lab goes down that link and nowhere else."
+    },
+    {
+     "t": "h",
+     "text": "Task 0.2: Watch the roll call",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Before any test runs, the vehicle asks every address it expects whether anyone is there. Two lines do the asking:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "Wire.beginTransmission(bus[i].addr);",
+      "busOK[i] = (Wire.endTransmission() == 0);"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "`endTransmission()` returns 0 when a device acknowledges and nonzero when nobody does. Notice what this function it gives you that a library does not: you have driven the distance sensor and the IMU for weeks without knowing their addresses, because `init()` and `begin()` knew for you. A roll call is what it looks like when nobody hides that."
+    },
+    {
+     "t": "p",
+     "text": "The TFT lists every expected device in green if it is answered, red if a required one did not, and yellow if an optional one did not. Nothing has been tested yet. A roll call only asks who is present, not whether anything works."
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "The required flag in the device table is not a fact about the hardware; it is a decision somebody made. A compass sitting next to a steel table leg should be reported, not used to ground a vehicle, so it is optional. A missing GPIO expander means the buttons, the enable lines and half the tests cannot be trusted, so it is required. Choosing which is which is what designing a checkout consists of, and you are the one who owns that choice now."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Roll call",
+     "text": "Show your instructor the roll call on the TFT with your vehicle ID in the log, and the checkout running past it.\n\n**Answer at sign off.** The rangefinder only answers the roll call because `beginCheckout()` raises the P11 enable line before scanning. Comment that one line out and a healthy sensor reports MISSING. Explain why a checkout that mislabels good hardware as absent is more dangerous than a checkout that has no rangefinder test at all.",
+     "pw": "gimbal-21"
+    }
+   ],
+   "lead": "Automatic. No human in the loop."
+  },
+  {
+   "id": "part-1-run-the-checkout",
+   "title": "Part 1 — Run the Checkout",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "The checkout does not stop for you, and it does not ask twice. Read the screen, follow the instructions, and answer with the buttons: RIGHT means yes, BACK means no. A prompt you ignore times out and is recorded as a failure, which is correct. An inspector who walks away mid-checkout has not certified anything."
+    },
+    {
+     "t": "table",
+     "head": [
+      "#",
+      "Subsystem",
+      "Kind",
+      "What PASS means"
+     ],
+     "rows": [
+      [
+       "1",
+       "WiFi (Lab 10)",
+       "AUTO",
+       "The radio answers and hears at least one network at or above the RSSI limit."
+      ],
+      [
+       "2",
+       "Buzzer (Lab 1)",
+       "OPERATOR",
+       "You hear two tones, high then low, and say so."
+      ],
+      [
+       "3",
+       "LED ring (Lab 5)",
+       "OPERATOR",
+       "All eighteen pixels light red, then green, then blue."
+      ],
+      [
+       "4",
+       "7-segment (Lab 2)",
+       "OPERATOR",
+       "All four digits read 1 2 3 4 and every segment is legible."
+      ],
+      [
+       "5",
+       "Buttons (Lab 3)",
+       "OPERATOR",
+       "All four switches answer inside the timeout: two active-LOW, two active-HIGH."
+      ],
+      [
+       "6",
+       "Throttle pot (Lab 5)",
+       "OPERATOR",
+       "Sweeping end to end spans more than POT_SPAN_PCT of full scale."
+      ],
+      [
+       "7",
+       "Temperature (Lab 5)",
+       "OPERATOR",
+       "Both: the reading is plausible, and pinching the chip raises it by TEMP_RISE_C."
+      ],
+      [
+       "8",
+       "Light (Lab 5)",
+       "OPERATOR",
+       "Covered reading falls below LIGHT_DROP_PCT of the open reading."
+      ],
+      [
+       "9",
+       "IMU (Lab 6)",
+       "OPERATOR",
+       "Pitch exceeds IMU_TILT_DEG on both sides and changes sign between them."
+      ],
+      [
+       "10",
+       "Compass (Lab 6)",
+       "OPERATOR",
+       "Azimuth moves at least COMPASS_TURN_DEG on a half turn."
+      ],
+      [
+       "11",
+       "Rangefinder (Lab 8)",
+       "OPERATOR",
+       "A hand at RANGE_TARGET_MM reads within RANGE_TOL_MM."
+      ],
+      [
+       "12",
+       "Servo (Lab 8)",
+       "OPERATOR",
+       "The mast sweeps 0, 90, 180 and back, smoothly, both directions."
+      ],
+      [
+       "13",
+       "Motors (Lab 8)",
+       "OPERATOR",
+       "Both wheels run straight, forward and back, then the vehicle spins in place. PIT MODE only."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "Test 13 runs both wheels straight and then spin the vehicle in place. PIT MODE means the vehicle is on blocks with the wheels clear of the bench, and the test refuses to run until a human confirms it. Put it on blocks before you upload, not when the prompt appears. Every test stand in the world has that interlock, and every one of them has it because somebody once did not."
+    },
+    {
+     "t": "p",
+     "text": "Two tests deserve a second look while you are standing there. Test 7 asks two questions instead of one: is the reading plausible, and does it respond. A sensor frozen at a believable number passes the first and fails the second, and the gap between those two is the difference between a reading and a working sensor. Test 9 checks the sign of the pitch angle, not just its size, because a sensor mounted backwards passes every test that only measures magnitude and then flies the vehicle into the ground."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.1: Capture the record",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "When the report appears, copy the entire serial log into your report document before you touch anything. It carries every measured value the tool took: spans, temperatures, headings, distances, signal strengths. The TFT carries none of them. Log anything that behaved strangely, including a button that needed two tries or a distance that took three attempts to settle, because those notes are the repair list for next semester and yours is the only record that will ever exist."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "Nothing today! And that is the point. You operated a certified test procedure written by somebody else, on hardware you are responsible for, and produced a signed record. That is most of what engineering management is, and it is the first time this course has asked you to do it."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Health report",
+     "text": "Show your instructor the health report on your own vehicle, with your vehicle ID, and the serial log captured.\n\n**Answer at sign off.** Test 7 asks for a plausible reading and a response to being pinched. Name one failure the first condition would miss and the second would catch.",
+     "pw": "photon-93"
+    }
+   ],
+   "lead": "Thirteen tests. Eleven of them need you."
+  },
+  {
+   "id": "part-2-read-what-you-accepted",
+   "title": "Part 2 — Read What You Accepted",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "A manager who accepts a delivery without opening, it is a manager who will be surprised later. You are not going to read all six hundred lines, and nobody at the company expects you to. You are going to prove you can find any line in under a minute; the skill that matters when something breaks at 11 PM in project week."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.1: Trace three tests",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Pick random three tests from the checklist. For each one, find all three of its pieces and fill in the table below. In the IDE, Ctrl+F searches the current tab; Edit > Find in the newer IDE searches all of them."
+    },
+    {
+     "t": "table",
+     "head": [
+      "Test name",
+      "Called from (file, line)",
+      "Promised in (file, line)",
+      "Defined in (file, line)",
+      "Which limit decides PASS?"
+     ],
+     "rows": [
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The same function name appears in three places and means something different in each. In the checklist it is a call, which is a request that something happen. In the header it is a declaration, which is a promise that it can. In myFunctions.ino it is a definition, which is the work."
+    },
+    {
+     "t": "h",
+     "text": "Take it a step further: move downwards instead of sideways. Start at testMotors() in the checklist and follow the sequence until you reach a pin, noting down the name of each function as you go. The chain consists of four names, but only the first one appears in the header file. Explain why the other three are not listed there.",
+     "lv": 3
+    },
+    {
+     "t": "h",
+     "text": "Task 2.2: Break the header on purpose",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Open preflight.h and delete the first line, #pragma once. Then, in preflight.ino, add a second include directly under the first one, so that the file arrives twice:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include \"preflight.h\"",
+      "#include \"preflight.h\"      // deliberately twice"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Verify the sketch in the IDE. Read the first error message and count roughly how many there are. Then put #pragma once back, delete the duplicate include, and verify again to confirm the build is clean."
+    },
+    {
+     "t": "p",
+     "text": "What you saw is what a header without a guard does. Including it twice pastes every pin definition and every hardware object into the program twice, and the compiler will not accept two of anything. #pragma once is one line that says: how any times you are asked to paste a library in, do it once."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.3: Call the promise nobody kept",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "The last declaration in preflight.h is a test the Software Group promised and did not ship. There is no definition for it anywhere in the package. Find the commented line near the bottom of your checklist and uncomment it:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "addResult(\"MIC\", testMicrophone());       // Part 2 experiment 2"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Verify. Read the error carefully, then comment the line back out."
+    },
+    {
+     "t": "p",
+     "text": "This failure looks nothing like the last one. Nothing was wrong with the syntax, so the compiler was satisfied and passed the job on. The linker is the stage that goes looking for the actual body of every function that gets called, and this one does not exist, so it reports an undefined reference to testMicrophone. The header promised. Nobody delivered. The build got all the way to the last step before anyone noticed."
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Why is this worth an afternoon.",
+     "text": "A Boeing 787 is built by roughly six hundred suppliers who never meet, and it fits together on the first try because nobody agrees on implementations, and everybody agrees on interfaces. A header file is that agreement, written in C++. Your Software Group could hand you thirteen working tests without you reading a line of them, and you could set every acceptance limit in the tool without opening their file, because the promise and the work are stored in different places on purpose. The two errors you just produced are the two ways an interface fails: one where the agreement is malformed, and one where somebody signed it and did not deliver."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Two failures",
+     "text": "Show your instructor both error messages, and the clean build after you restored the files.\n\n**Answer at sign off.** One error came from the compiler, and one came from the linker. Say in one sentence, for each case, what the two of them were complaining about.",
+     "pw": "servo-26"
+    }
+   ],
+   "lead": "You signed for this software. Find out what is in it."
+  },
+  {
+   "id": "part-3-set-the-limits-then-sign",
+   "title": "Part 3 — Set the Limits, Then Sign",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Look again at the block of numbers near the top of the checklist. Not one of them came off a datasheet. Everyone is a judgement about how good is good enough, and the Software Group left them in your file rather than burying them in theirs because they are not engineering-dept decisions. They are yours."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#define POT_SPAN_PCT      80     // % of full scale the throttle must sweep",
+      "#define TEMP_RISE_C       1.0    // rise required when the sensor is pinched",
+      "#define LIGHT_DROP_PCT    50     // covered reading must fall below this %",
+      "#define RANGE_TOL_MM      20     // how far off that reading may be"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 3.1: Move two limits",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Tighten one limit until a subsystem that passed now fails and loosen one until a subsystem that failed now passes. Rerun the checkout after each change and record the limit value, the measured value, and the verdict. Then decide what the limits should be and write down why."
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "You have just discovered that you can make any vehicle pass. A limit loosened to clear a marginal board is not a technical change; it is a statement you signed saying that this level of performance is acceptable for the mission. Somebody will fly on it. Every number you leave in that block must survive the question: why this value and not a stricter one?"
+    },
+    {
+     "t": "h",
+     "text": "Task 3.2: Scope a turnaround check",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "A full checkout takes several minutes and needs a human at the bench, but during the final project week you will want something that takes under a minute. Build it by commenting tests out of the checklist until only the ones you would run, before a quick retest, remain, and rerun to confirm the report shrinks to match."
+    },
+    {
+     "t": "p",
+     "text": "Record which tests you kept and which you dropped. Whatever you comment out, you are choosing not to know, and it will not appear on the report or the certificate. That is a legitimate decision, and not a free one."
+    },
+    {
+     "t": "h",
+     "text": "Task 3.3: Inspect a second vehicle",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Restore the full checklist, change VEHICLE_ID, and run the same tool with the same limits on another team's board. Log it as carefully as your own."
+    },
+    {
+     "t": "p",
+     "text": "If a subsystem passes on one vehicle and fails on the other, with identical software and identical limits, you have isolated a hardware fault. That is the I in FDIR, and it is something a single board can never tell you no matter how long you stare at it."
+    },
+    {
+     "t": "h",
+     "text": "Task 3.4: Disposition",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "You now have two health reports, a set of limits you can defend, and notes on anything that behaved oddly. Fill in the airworthiness block in your report document and choose one of three dispositions:"
+    },
+    {
+     "t": "table",
+     "head": [
+      "Disposition",
+      "What it means",
+      "What you must supply"
+     ],
+     "rows": [
+      [
+       "CERTIFIED",
+       "Every test in scope passed against limits you are willing to defend.",
+       "The health report and the limit block."
+      ],
+      [
+       "CERTIFIED WITH LIMITATIONS",
+       "Something failed, and the vehicle can still fly a restricted mission without it.",
+       "The list of limitations, and why each is survivable."
+      ],
+      [
+       "GROUNDED",
+       "A failure the mission cannot tolerate.",
+       "The failed subsystem, and why it has no acceptable workaround."
+      ]
+     ]
+    },
+    {
+     "t": "p",
+     "text": "GROUNDED is not a bad grade. A vehicle that fails its own checkout has been diagnosed, which is the entire reason the checkout exists. A vehicle that passes everything without checking anything is the outcome to be ashamed of."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A certification record. Two vehicles, one procedure, one set of limits, one signature, and a repair list that outlives the lab. Airlines do exactly this before every departure: different inspectors, one checklist, and the aircraft does not push back until every line is signed. The difference is that yours will be run again next week by someone who did not write it, which is the only real test of a procedure."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Signed",
+     "text": "Show your instructor both inspection logs, your limit block with the values you settled on, and your disposition.\n\n**Answer at sign off.** One subsystem passed on one vehicle and failed on the other. What does that tell you that a single board never could?",
+     "pw": "nozzle-42"
+    }
+   ],
+   "lead": "The tests are not yours. The limits are."
+  },
+  {
+   "id": "part-4-make-it-yours",
+   "title": "Part 4 — Make It Yours",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Each option below is worth +3 points. None are required, none are assumed to work, and each needs a short-written explanation in your report. The first four need no new code at all."
+    },
+    {
+     "t": "p",
+     "text": "**Full bus sweep.** Uncomment the `sweepBus()` line in the checklist. It knocks on every address from 0x08 to 0x77 instead of the seven ones this checkout expects. Your board carries devices this course never used; find them on the schematics and say what they are and why a checkout would or would not list them."
+    },
+    {
+     "t": "p",
+     "text": "**Repeatability study.** Run the checkout five times on one vehicle with nothing changed between runs. Any test that flickers between PASS and FAIL has found an intermittent fault, which is the expensive kind, and a checkout you run once would have reported it as a clean board. Report on which tests moved and what you think is causing it."
+    },
+    {
+     "t": "p",
+     "text": "**Fleet survey.** Run the tool on three or more vehicles and build a matrix of subsystem against board. Name the fleet's weakest subsystem and say what you would do about it with a maintenance budget and no spares."
+    },
+    {
+     "t": "p",
+     "text": "**Margin study.** Pick one limit and find the value at which a good board starts to fail. The distance between that value and the limit you shipped is your margin, and it is the number a design review will ask for. Report the margin, not the verdict."
+    },
+    {
+     "t": "p",
+     "text": "**Write the missing test (coding).** Implement `testMicrophone()` in myFunctions.ino using the PDM library on the Nano module and make the buzzer test automatic: play the tone, listen, decide. This is the ambitious one. Say honestly what worked and what did not."
+    },
+    {
+     "t": "p",
+     "text": "**Close the loop (coding).** The one thing this checkout cannot verify is the autopilot from Lab 9. Write a heading-hold controller on top of `driveVehicle()`: read the compass, compute the error against a commanded heading, and drive a turn rate until the error goes close to zero. Then make it a test. Decide what PASS means, which is the hard part: how close is settled, how long it may take, and how much overshoot is acceptable. It needs floor space and the wheels down, so it is a taxi check and not a gate check. This is the most relevant engineering test in any option on this part."
+    },
+    {
+     "t": "p",
+     "text": "**Ground station downlink (coding).** Stream the health report to a partner's board over UDP using the Lab 10 pattern, so the vehicle reports its own condition remotely. This is how mission control watches a vehicle it cannot walk up to."
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Flight test reality.",
+     "text": "Some tests will pass on one board and fail on another. That is not a flaw in the tool; it is the tool working. Manufacturing variation, solder quality, battery age, and traces damaged by handling mean every vehicle in the room is a slightly different vehicle. If your checkout catches a real fault on a real board today, that is the best possible outcome of this lab, and the note you write about is worth more than a screen full of green."
+    }
+   ],
+   "lead": "The checkout works. Now push on it."
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Inspection Log",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "One row per subsystem, both vehicles. This is the page that matters after today: it is the repair list for next semester and the only record that will exist. Copy the measured values out of the serial log; the TFT does not carry them."
+    },
+    {
+     "t": "table",
+     "head": [
+      "Subsystem",
+      "Vehicle A result",
+      "Measured value",
+      "Vehicle B result",
+      "Notes and anomalies"
+     ],
+     "rows": [
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ],
+      [
+       "",
+       "",
+       "",
+       "",
+       ""
+      ]
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Airworthiness Disposition",
+     "lv": 2
+    },
+    {
+     "t": "table",
+     "head": [
+      "Field",
+      "Entry"
+     ],
+     "rows": [
+      [
+       "Vehicle ID",
+       ""
+      ],
+      [
+       "Date and inspection team",
+       ""
+      ],
+      [
+       "Limits changed from delivered values",
+       ""
+      ],
+      [
+       "Tests in scope (and any deliberately omitted)",
+       ""
+      ],
+      [
+       "Disposition: CERTIFIED / WITH LIMITATIONS / GROUNDED",
+       ""
+      ],
+      [
+       "Limitations, if any",
+       ""
+      ],
+      [
+       "Associate Manager signature",
+       ""
+      ]
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "Your vehicle expects seven I2C devices, and each takes about 1 ms to probe. How long does the roll call take? A Boeing 787 runs over 6,000 built-in tests at power-up; if each took 1 ms, how long is that sequence, and would a flight crew accept it? Name one strategy that shortens a power-on self-test without testing less."
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "Explain if the compiler was complaining in Task 2.2, and if the linker was complaining in Task 2.3. What that difference would tell you about what a header file does and does not contain."
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "The buzzer test needs a human because the microcontroller has no ears. Name the sensor already on the Nano module that would make it automatic and describe the tradeoff. Name one test in this checkout that is operator-prompted only because nobody installed the right sensor, and one that would still need a human no matter what you installed."
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "In real aviation a single failed test does not always ground the aircraft, because some systems have backups. Name one subsystem on your vehicle whose failure you would accept as a limitation, and one whose failure must ground it, and justify both. Then name one acceptance limit you would tighten before an Alpha Centauri run, and say why that number and not the one you shipped."
+    },
+    {
+     "t": "h",
+     "text": "Checklist and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Include your final preflight.ino, and only that file. Annotate every line you changed: the vehicle ID, each limit you moved, and each test you scoped in or out. Then, in a short paragraph, describe FDIR in your own words, and explain why detection without isolation is not enough to keep a vehicle flying.",
+     "mono": true
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both names on the document."
+  },
+  {
+   "id": "quick-reference-new-terms-and-concepts",
+   "title": "Quick Reference: New Terms and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Term",
+      "What it means"
+     ],
+     "rows": [
+      [
+       "Built-In Test (BIT)",
+       "Tests a system runs on itself, with no external equipment. Every aircraft does this at power-up."
+      ],
+      [
+       "FDIR",
+       "Fault Detection, Isolation and Recovery. NASA's framework for failure. Today: detection and isolation."
+      ],
+      [
+       "Automatic test",
+       "No human needed. The vehicle judges itself: the I2C roll call, the WiFi scan."
+      ],
+      [
+       "Operator-prompted test",
+       "A human does something and the vehicle reads the result. The walkaround."
+      ],
+      [
+       "Roll call",
+       "Knocking on every expected I2C address. beginTransmission() then endTransmission(); 0 means somebody answered."
+      ],
+      [
+       "required flag",
+       "A design decision about which missing devices disqualify a vehicle and which are merely reported."
+      ],
+      [
+       "Acceptance limit",
+       "The number that decides PASS. Policy, not engineering. It lives in the checklist and is signed for."
+      ],
+      [
+       "Declaration",
+       "A promise in a header that a function with this name and shape exists somewhere."
+      ],
+      [
+       "Definition",
+       "The body: the code that actually runs. Lives in myFunctions.ino."
+      ],
+      [
+       "#pragma once",
+       "Read this header only once, however many times it is included."
+      ],
+      [
+       "Compiler error",
+       "The source does not make sense. Raised before anything is linked together."
+      ],
+      [
+       "Linker error",
+       "The source made sense, but a function that gets called has no body anywhere. Undefined reference."
+      ],
+      [
+       "Interface",
+       "A fixed set of names and signatures that two groups can build against without meeting."
+      ],
+      [
+       "Layering",
+       "Each function does one conversion and calls the layer below. testMotors, driveVehicle, driveMotors, analogWrite."
+      ],
+      [
+       "Inverse kinematics",
+       "Solving v and w for the wheels: pwm_left = v - K*w/2, pwm_right = v + K*w/2. Lab 8."
+      ],
+      [
+       "Test coverage",
+       "What a procedure checks and what it does not. Component tests cannot close a control loop."
+      ],
+      [
+       "PIT MODE",
+       "Wheels off the ground. An interlock the motor test refuses to run without."
+      ],
+      [
+       "Timeout as failure",
+       "A prompt nobody answers is recorded as FAIL. An uninspected system is not a certified one."
+      ],
+      [
+       "Disposition",
+       "CERTIFIED, CERTIFIED WITH LIMITATIONS, or GROUNDED. The thing your signature is attached to."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember.",
+     "text": "Months ago, every subsystem was dark, and you brought them online one at a time. Today you did the other half of the job: you found out which of them can be trusted, and you put your name on the answer. The checkout in that folder is not just a lab exercise, but it is a tool. **Keep it!** Run it at the start of every final project session. When something stops working in Week 14 and you cannot tell whether it is your code or your hardware, this will tell you in thirty seconds, and you will already know how to read what it says."
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries:",
+ "footer": "ERAU Prescott · Fall 2026",
+ "note": "The Word lab document is your main reference. This page is optional: use it if it helps you work through the lab."
+}

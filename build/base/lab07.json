@@ -1,0 +1,734 @@
+{
+ "id": "lab07",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 7: Distance, Servo and Motors",
+ "subtitle": "Prospecting Survey — Map It, Then Move",
+ "libraries": "VL6180X (by Pololu), PCA95x5 (by hideakitai), Servo, Adafruit_GFX, Adafruit_ST7789. Install via Sketch → Include Library → Manage Libraries. Lab PCs reset nightly, so reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "The ship is fine, and we have fuel for only one more transfer. Somewhere under this wilderness there is a hydrocarbon deposit that the orbital survey insists is real and cannot tell you how to find. Fossil fuels are the remains of ancient life, which means that this planet had (or still has) life; this is the second point that no one at the base wants to say out loud until someone down here confirms it."
+    },
+    {
+     "t": "p",
+     "text": "You will not traverse the wasteland on foot; the scout vehicle will do so, equipped with two wheels, a rangefinder mounted on a servo-driven mast, and absolutely no map of any kind. The vehicle does not see; it measures the distance to a single point in one direction, and that constitutes the entirety of its perception. It turns the final five degrees, measures again (and again), and an image of the terrain (where no one has ever set foot) takes shape from little more than a clock and a servo motor."
+    },
+    {
+     "t": "p",
+     "text": "The rover then drives toward the gap and does it again, until the valley has a map and the map indicates a drill site."
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes. Map it, then move."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "ROVER DEPLOYMENT — PROSPECTING SURVEY. The VL6180X rangefinder shall report target distance in millimetres over the I2C bus, with range scaling selected for maximum reach. A hobby servo shall position the sensor mast by pulse-width command: a pulse of 1.0 to 2.0 ms repeated every 20 ms, in which the pulse width encodes the commanded angle, while the period encodes nothing. Range returns will be displayed as a positional representation on a polar plot, with the vehicle located at the origin. Two DC motors, independently driven via pulse-width modulation (PWM), will provide differential steering, where the forward speed is the average of the two control signals and the yaw rate is the difference between them. The vehicle will scan, select the clearest path, and move forward."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand every term in the mission briefing. That is the mission.*"
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "A Servo Is Not Just a Motor",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Open one and you find a small DC motor, a gear train, a potentiometer geared to the output shaft, and a single chip. The potentiometer tells the chip where the shaft is, and your signal tells it where the shaft should be. The chip drives the motor until those two agree and then stops. A servo is a closed-loop position controller in a plastic box, and the control loop is already closed before you plug it in."
+    },
+    {
+     "t": "p",
+     "text": "The control signal is a pulse train, see Fig. 1, and information is transmitted entirely through the duration of the high state of each pulse. If a 1.0 ms pulse is sent, the shaft moves to one extreme; if it is 1.5 ms, it centers; and if it is 2.0 ms, it moves to the other extreme. This signal must be repeated approximately every 20 ms so that the servomotor knows the connection remains active. Between pulses, the line remains in a low state for 18 ms or longer, without transmitting information."
+    },
+    {
+     "t": "img",
+     "src": "media/lab07_fig1.png",
+     "alt": ""
+    },
+    {
+     "t": "p",
+     "text": "**Figure 1.** Servomotor control signal (image from the internet)."
+    },
+    {
+     "t": "p",
+     "text": "The Servo library is not doing anything mysterious, and you do not actually need it. Four lines of digitalWrite and a delay will drive a servo. You will write those four lines before you are allowed to use the library."
+    },
+    {
+     "t": "h",
+     "text": "Two Different Things Are Called PWM",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "There is the distinction concealed by the term \"PWM\" (pulse-width modulation), and it deserves ten minutes of your attention, as it is very important to study it properly."
+    },
+    {
+     "t": "p",
+     "text": "**Duty cycle as power.** When you control a DC motor and call the function `analogWrite(pin, 200)`, the duty cycle is the quantity. The pin switches on and off faster than the motor can respond; thus, the motor averages the command. Thus, 200 out of 255 means roughly 78% of full power (100% of power is of course 255). Even if you change the frame rate, nothing much happens; the average is what matters."
+    },
+    {
+     "t": "p",
+     "text": "**Pulse width as position.** When you drive a servo, the duty cycle is irrelevant, and the absolute width of the pulse is the quantity, see Fig. 1. For instance, 1.5 ms means center, whether the period is 20 ms or 25 ms. If the pulse period is halved without modifying the pulse itself, the duty cycle doubles, while the commanded angle remains completely unchanged."
+    },
+    {
+     "t": "p",
+     "text": "The same waveform on an oscilloscope, but with two completely different meanings. One is an analog voltage simulated by a switch; the other is a number encoded in time."
+    },
+    {
+     "t": "h",
+     "text": "Seeing One Point at a Time",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "The VL6180X is a time-of-flight rangefinder: it emits an infrared pulse, times the return, and reports a distance. It measures only in the direction it is pointed at, which is why it is on a mast."
+    },
+    {
+     "t": "p",
+     "text": "Its scaling configuration balances range against resolution. At SCALING 1, it reads to about 255 mm in 1 mm steps; at SCALING 3 it reaches about 765 mm (the number 765 doesn’t work, and we use the more conservative 500 mm) but each count is worth 3 mm. This involves the same trade-off you made in Lab 5 when choosing between ADC bits and range, but it now appears in a different form. Use SCALING 1 for calibration and SCALING 3 for everything else."
+    },
+    {
+     "t": "h",
+     "text": "Two Wheels and No Steering",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "The rover has no steering rack. It turns by driving its wheels at different speeds, which is why it is called differential drive, and the two things you control come out of the two motor commands like this:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "v = Kv * (left + right) / 2        // forward velocity",
+      "w = Kw * (right - left)            // yaw rate, Kw and Kv depend on track width and wheels"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Identical commands cause it to move in a straight line; opposite commands cause it to rotate on its own axis. Any other combination produces a curved path. What the rover cannot do, at all, is move sideways; that is why it must turn before it can head anywhere. This kind of constraint has a name, nonholonomic, and it is the reason parallel parking is so hard (is it? I don’t think so )."
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "Set the motor jumpers to BAT, not +5V, and put the big power switch in the ON position or the motors will not turn; no matter what your code says. Never mix analogWrite and digitalWrite on the same pin in one program. It is worth noting that below a value of approximately 50, `analogWrite()` will not move the wheel at all; this is not an error, but rather the result of static friction and dead zone; physical aspects of the system dynamics that you will characterize in Part 4."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-run-the-numbers",
+   "title": "Part 0 — Run the Numbers",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Nothing activates until the calculations are complete. This is not a laboratory rule; that is how the flight hardware works.",
+     "lv": 2
+    },
+    {
+     "t": "h",
+     "text": "Duty Cycle and What the Motor Actually Sees",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "An analogWrite output works as a simple switch that opens and closes at a speed faster than the motor's response time; consequently, the motor reacts to the average value of the waveform rather than to each individual pulse. Consider the following:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "V_avg = D * V_batt        // D is duty cycle, 0 to 1 (0% to 100%)",
+      "N     = D * 255           // N is the number you hand to analogWrite"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**(a)** The battery pack is 5.0 V and you want the motor to see an average of 2.2 V. Find D and find N."
+    },
+    {
+     "t": "p",
+     "text": "**(b)** Under load, the pack voltage drops to 4.6 V, and you haven't changed N. What average voltage does the motor receive now?"
+    },
+    {
+     "t": "p",
+     "text": "**(c)** What value of N puts it back at 2.2 V with the sagged pack?"
+    },
+    {
+     "t": "h",
+     "text": "Part (c) explains why the open-loop drive deviates as the battery depletes: the command did not change, but the environment did.",
+     "lv": 2
+    },
+    {
+     "t": "h",
+     "text": "Servo Pulse Width",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Here, the pulse width is the control parameter and corresponds linearly to the travel. One millisecond marks one extreme and two milliseconds the other; the frame repeats every 20 ms in either case:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "pw = 1000 + (theta / 180) * 1000      // pw in microseconds, theta in degrees"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**(a)** What pulse width commands 150 degrees? What about 45 degrees?"
+    },
+    {
+     "t": "p",
+     "text": "**(b)** Your radar sweeps in 5-degree steps. How many microseconds increment is one step?"
+    },
+    {
+     "t": "p",
+     "text": "**(c)** A typical servo controller has a resolution of about 10 microseconds of pulse width. What is the minimum angle it can maintain, and does that make your 5-degree step comfortable or optimistic?"
+    },
+    {
+     "t": "h",
+     "text": "Rover Kinematics",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Take as an example another rover robot, whose wheels have a radius = 30 mm, and its track width, measured between wheel centers, is L = 50 mm. Assume that at full command the rover covers 240 mm in 2.0 seconds (both wheels spinning in the same direction). Consider the following formulas:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "v = (vL + vR) / 2                       // forward velocity, mm/s",
+      "w = (vR - vL) / L                       // yaw rate, rad/s",
+      "R = (L / 2) * (vR + vL) / (vR - vL)     // radius of the arc, mm – Explain this formula"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**(a) Forward speed:** Find the value of the maximum forward velocity v in millimeters per second."
+    },
+    {
+     "t": "p",
+     "text": "*Hint: Use distance divided by time. This part doesn't require geometry, so solve it first.*"
+    },
+    {
+     "t": "p",
+     "text": "**(b) Wheel revolutions:** A wheel that rolls without slipping travels a distance equal to its circumference for each revolution, and C = 2 × π × radius. Find C, and then determine how many revolutions that wheel made over those 240 mm."
+    },
+    {
+     "t": "p",
+     "text": "*Hint: revolutions = traveled distance ÷ circumference. Expect a number a little above 1.*"
+    },
+    {
+     "t": "p",
+     "text": "**(c) Wheel speed:** From (a) and (b), how many revolutions per second is the wheel turning, and what is that in RPM (revolutions per minute)?"
+    },
+    {
+     "t": "p",
+     "text": "*Hint: rev per second = v* ÷ *C* *then multiply by 60. This is the number that would appear on a motor datasheet.*"
+    },
+    {
+     "t": "p",
+     "text": "**(d) Spin in place:** Move the left wheel in reverse at 5 mm/s, and run the right one forward at 5 mm/s. The yaw rate is w = (vR − vL) / L, in radians per second. Convert it to degrees per second, then find how long a 90-degree turn takes."
+    },
+    {
+     "t": "p",
+     "text": "*Hint: vL is negative here, so the top of that fraction comes out to 2 ×* 5 mm/s *in size, not 0. Radians to degrees is just the old friend: × 180/π. Time = angle ÷ spinning rate.*"
+    },
+    {
+     "t": "p",
+     "text": "**(e) Driving an arc:** Now set vL = 60 mm/s and vR = 120 mm/s. The turn radius, measured from the center of the axle, is the third formula above. Find how big it is and determine which way the rover curves."
+    },
+    {
+     "t": "p",
+     "text": "*Hint: a vehicle always curves toward its slower wheel. Decide the direction that way first, then use the sign of your answer to check the algebra.*"
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Paper before power",
+     "text": "Show your instructor all three sets of answers before you plug anything in.\n\n**Sanity check.** Your answer for 45 degrees should sit between 1.0 ms and 2.0 ms and land nearer the low end. If it does not, you inverted the map, and you would have spent twenty minutes in Part 2 blaming the servo.\n\n**Answer at sign off.** In the first problem, the same N produced a different voltage once the pack sagged. Name something on this rover that goes wrong as the battery drains and say whether the radar or the wheels notices first."
+    }
+   ]
+  },
+  {
+   "id": "part-1-ground-truth",
+   "title": "Part 1 — Ground Truth",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Create a sketch called rover_range. The GPIO expander must power the rangefinder before the sensor will answer, which is the line most people miss."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Wire.h>",
+      "#include <VL6180X.h>",
+      "#include <PCA95x5.h>",
+      "",
+      "#define SCALING 1          // 1 to calibrate, 3 for everything after",
+      "",
+      "VL6180X sensor;",
+      "PCA9535 muxU31;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);                     // let USB enumerate before anything else runs",
+      "  Wire.begin();",
+      "",
+      "  muxU31.attach(Wire, 0x20);       // I2C GPIO expander",
+      "  muxU31.polarity(PCA95x5::Polarity::ORIGINAL_ALL);",
+      "  muxU31.direction(0xFCFF);",
+      "  muxU31.write(PCA95x5::Port::P11, PCA95x5::Level::H);   // power up the rangefinder",
+      "",
+      "  sensor.init();",
+      "  sensor.configureDefault();",
+      "  sensor.setScaling(SCALING);",
+      "  sensor.setTimeout(100);",
+      "}",
+      "",
+      "void loop() {",
+      "  int d = sensor.readRangeSingleMillimeters();",
+      "  if (sensor.timeoutOccurred()) Serial.println(\"TIMEOUT\");",
+      "  else                          Serial.println(d);",
+      "  delay(200);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Place the shoebox lid upright to use it as a target. Place it at five different known distances along the sensor's range, and read the value indicated at each point; record both sets of data. A ruler and a pen are faster here than any attempt to log it."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "The sensor is not the truth",
+     "text": "Show your instructor five pairs of numbers: distance you measured, distance the sensor reported.\n\n**Fit a line.** Plot reported against actual (Python, MATLAB or Excel as you prefer) and fit a straight line. Write down the slope and the intercept. A perfect sensor gives slope 1 and intercept 0, and yours will not.\n\n**Answer at sign off.** Your radar from Part 3 converts millimeters to pixels using a single scale factor. If the slope is 0.9, what effect does the map produce on a wall that is 600 mm away? Furthermore, would you prefer the error to be on the slope or the intercept?"
+    }
+   ],
+   "lead": "Find out what the sensor is telling you before you believe any of it."
+  },
+  {
+   "id": "part-2-the-mast",
+   "title": "Part 2 — The Mast",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Task 2.1: Drive it by hand",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "New sketch, rover_mast. No libraries. This is the entire servo protocol."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#define SERVO_PIN 9",
+      "",
+      "void pulseServo(int us) {        // 1000 = one end, 1500 = centre, 2000 = the other end",
+      "  digitalWrite(SERVO_PIN, HIGH);",
+      "  delayMicroseconds(us);",
+      "  digitalWrite(SERVO_PIN, LOW);",
+      "  delay(20);                     // the frame; servos accept anything near 50 Hz",
+      "}",
+      "",
+      "void setup() {",
+      "pinMode(SERVO_PIN, OUTPUT);",
+      "}",
+      "",
+      "void loop() {",
+      "  for (int i = 0; i < 50; i++) pulseServo(1000);",
+      "  for (int i = 0; i < 50; i++) pulseServo(1500);",
+      "  for (int i = 0; i < 50; i++) pulseServo(2000);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "The mast steps between three positions and holds each one for about a second. Note which physical direction 1000 gives you and which one 2000 gives you, because it depends on how your mast was mounted and you will need it later. Then try 1200 and 1800 and watch the rangefinder land in between. Choose different extreme values where the distance sensor cannot see the wheels."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.2: Find out what it costs",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Each call to pulseServo blocks the program flow for the entire frame: holding one position for half a second costs 25 calls, and for that entire half second the rover cannot read the rangefinder, cannot drive a wheel, and cannot touch the display. Try adding a `Serial.print()` of a counter inside the loop and watch how slowly it advances. That is the problem the library exists to solve."
+    },
+    {
+     "t": "h",
+     "text": "Task 2.3: Now take the library",
+     "lv": 3
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <Servo.h>",
+      "Servo myServo;",
+      "",
+      "// in setup():   myServo.attach(SERVO_PIN); // Don’t forget to define SERVO_PIN",
+      "// then anywhere: myServo.write(90);      // degrees, 0 to 180"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Same pulses, same 20 ms frame, same protocol. The difference is that the library generates them from a hardware timer in the background, so `myServo.write()` returns immediately and your loop keeps running. You now know exactly what it is doing, and this is reason you are allowed to use it."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A servo driver, in four lines, from the protocol up. Everything with a control surface uses this signal: an aircraft rudder actuator, a camera gimbal, the trim tabs on an RC boat. You will never again have to wonder what is inside Servo.h, because you wrote it."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Width, not duty",
+     "text": "Show your instructor the mast holding three distinct positions under your own pulseServo, then the same motion under the library.\n\n**Compute three duty cycles.** For a 20 ms frame, work out the duty cycle (in percentage) of a 1.0 ms, a 1.5 ms and a 2.0 ms pulse. All three are small numbers, and that is the point.\n\n**Now the trap.** analogWrite produces its duty cycle at a fixed frame rate of about 500 Hz. Compute the pulse width you would get from analogWrite at the same duty cycle you calculated for centre. Compare it to 1.5 ms.\n\n**Answer at sign off.** What would the servo do if you sent it that signal, and what does the comparison prove about the difference between duty cycle and pulse width?"
+    }
+   ],
+   "lead": "Write the servo driver first. Earn the library second."
+  },
+  {
+   "id": "part-3-the-radar",
+   "title": "Part 3 — The Radar",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Create rover_radar file by combining Part 1 and Part 2: sensor init, servomotor on the servo library, and the TFT setup you have used since Lab 4. Set SCALING to 3 now. The display is 240 by 135 in landscape, so put the vehicle at the bottom center and sweep the returns upward, exactly the way a ship's plan-position indicator draws them."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#define R_MAX_PX  100     // radar radius on screen, in pixels",
+      "#define D_MAX_MM  765     // sensor reach at SCALING 3 – Working value is lower: find it",
+      "#define CX        120     // origin x: centre of a 240 pixel wide screen",
+      "#define CY        10      // origin y: near the top",
+      "",
+      "void plotReturn(int angleDeg, int distMm) {",
+      "  float r  = [[gap:g1|float r  = ▢; (mm to pixels)]];                       // mm to pixels",
+      "  float th = angleDeg * PI / 180.0;",
+      "  int x = CX + r * cos(th);              // This requires #include<math.h>",
+      "  int y = CY + r * sin(th);              // check screen orientation and adjust the signum",
+      "  tft.fillCircle(x, y, 2, ST77XX_GREEN);",
+      "}",
+      "",
+      "void loop() {",
+      "  for (int a = 0; a <= 180; a += 5) { // Test different values to avoid the wheels",
+      "    myServo.write(a);",
+      "    delay(50);                           // let the mast settle before reading",
+      "    int d = sensor.readRangeSingleMillimeters();",
+      "    plotReturn(a, d);",
+      "  }",
+      "  delay(1000);                            // hold the finished scan so it can be read",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Place your hand in front of the rover and move it in a sweeping motion; the return signal curves around it. If you position a shoebox lid at an angle, the entire wall appears as a line cutting across the screen. Nothing visible on that screen was captured visually; every pixel is a number, processed individually and positioned using trigonometry."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A scanning rangefinder with a plan-position display. This is the same instrument, and very nearly the same drawing code, as a marine radar, an airport surveillance scope and the spinning lidar on the roof of an autonomous car. The expensive ones spin faster and see further. They do not do anything you have not just done."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "A map out of one number at a time",
+     "text": "Show your instructor a full sweep with an obstacle in it and show that moving the obstacle moves the returns.\n\n**Report your resolution.** You mapped 765 mm (or a working number) onto 100 pixels. How many millimetres does one pixel of your display represent? Two obstacles 50 mm apart at the same bearing: can your map separate them?\n\n**Check the trigonometry by hand.** Place and object at 45° and 400 mm from the sensor. Calculate x and y using a calculator; then, point to that pixel on the screen and determine if the result seems correct."
+    }
+   ],
+   "lead": "One reading is a number. A hundred and eighty degrees of readings is a map."
+  },
+  {
+   "id": "part-4-the-wheels",
+   "title": "Part 4 — The Wheels",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Motor pins are AIN1 on 0, AIN2 on 1, BIN1 on 8 and BIN2 on A2. Each motor takes two pins: drive one and hold the other at zero to go one way, swap them to go the other. This helper wraps that so the rest of your code can speak at signed speeds."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#define AIN1 0",
+      "#define AIN2 1",
+      "#define BIN1 8",
+      "#define BIN2 A2",
+      "",
+      "void drive(int left, int right) {          // -255 to 255, negative is reverse",
+      "  analogWrite(AIN1, left  > 0 ?  left : 0); // IF YOU FORGOT THIS, REVISE ONLINE FOR",
+      "  analogWrite(AIN2, left  < 0 ? -left : 0); // TERNARY CONDITIONAL OPERATOR (OR ASK)",
+      "  analogWrite(BIN1, [[gap:g2|analogWrite(BIN1, ▢);]]);                 ",
+      "  analogWrite(BIN2, [[gap:g3|analogWrite(BIN2, ▢);]]);                 // match the pattern above",
+      "}              // you may need to swap BIN1 and BIN2 if one of the wheels drives backward"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Before you drive anywhere, find the floor. Write a short loop that calls `drive(n, 0)` with n climbing from -200 to +200 and prints n; note the value at which the left wheel first turns. Repeat for the right. The two numbers will not be the same."
+    },
+    {
+     "t": "check",
+     "id": "c5",
+     "name": "The floor under the throttle",
+     "text": "Show your instructor both deadband values and demonstrate the rover driving straight, spinning in place, and arcing.\n\n**Check your paper against the floor.** Measure how far the rover travels in 2.0 seconds at full command and compare it to the exercise with 240 mm in Part 0; compute the value Kv in v = Kv (left + right) / 2. In addition, compute the value Kw in w = Kw (right – left) using the time it takes to the rover to complete a whole spin (use left = 0 or right = 0).\n\n**Compute the straight-line correction.** Your two wheels start at different commands. If you send drive(120, 120), which way does the rover curve, and what pair of numbers would you send instead to go straight? Try it.\n\n**Answer at sign off.** Using v = Kv (left + right) / 2 and w = Kw (right - left), explain why your deadband puts a hard floor on how gently the rover can turn. What is the slowest turn you can command on your hardware?"
+    }
+   ],
+   "lead": "Two numbers in, a velocity and a turn rate out."
+  },
+  {
+   "id": "part-5-look-then-move",
+   "title": "Part 5 — Look, Then Move",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "The rover now has a map and wheels. Wire them together in the simplest way that works: stop, sweep the mast across the full arc, while recording which bearing had the furthest return, point the wheels at that bearing, drive for a fixed time, then stop and look again. It is a naive algorithm, and it will get stuck in corners, which is exactly what makes it worth watching."
+    },
+    {
+     "t": "code",
+     "code": [
+      "int bestAngle = 90, bestDist = 0;",
+      "",
+      "void scan() {",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "  bestDist = 0;",
+      "  for (int a = 60; a <= 120; a += 5) {",
+      "    myServo.write(a);",
+      "    delay(100);",
+      "    int d = sensor.readRangeSingleMillimeters();",
+      "    plotReturn(a, d);",
+      "    if (d > bestDist) { bestDist = d; bestAngle = a; }",
+      "  }",
+      "}",
+      "",
+      "void loop() {",
+      "  scan();",
+      "  myServo.write(90);",
+      "",
+      "  if (bestDist > 500) {",
+      "    drive(220, 220);",
+      "  }",
+      "  else if (bestDist < 150) {            // boxed in — back up and spin",
+      "    drive(-150, -150);",
+      "    delay(400);",
+      "    drive(150, -150);             // spin in place",
+      "    delay(400);",
+      "  } else if (bestAngle > 110) {",
+      "    drive(-150, 150);               // arc right — don't zero one side or you pivot too hard",
+      "  } else if (bestAngle < 80) {",
+      "    drive(150, -150);               // arc left",
+      "  } else {",
+      "    drive(180, 180);              // clear ahead",
+      "  }",
+      "  delay(400);",
+      "  drive(0, 0);",
+      "  Serial.print(bestAngle);",
+      "  Serial.print(\"° → \");",
+      "  Serial.print(bestDist);",
+      "  Serial.println(\" mm\");",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Which of 0 and 180 degrees is to your left depends on how the mast is mounted, so use what you found in Part 2 and swap the two branches if the rover drives confidently into the wall, it just measured. Give it a corridor made of shoebox lids and let it go."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "An autonomous vehicle; not a metaphor for one: it perceives its surroundings with a real sensor, builds an internal representation, chooses an action from that representation, and executes it, with no human in the loop. Every self-driving stack on Earth is this same cycle with better sensors, a better map and a smarter planner. The shape is identical and you built it in an afternoon."
+    },
+    {
+     "t": "check",
+     "id": "c6",
+     "name": "It drives itself",
+     "text": "Show your instructor the rover completing at least three sense-plan-act cycles in a corridor without being touched.\n\n**Time your own loop.** Your scan is 19 steps at 50 ms of settle plus a sensor read of roughly 10 ms. Compute how long one scan takes. Then, from the drive time in your code, work out how far the rover travels with its eyes shut between one map and the next. Tune the parameters as appropriate.\n\n**Answer at sign off.** That blind distance determines whether this vehicle is safe at a given speed. Mention two changes that would allow this distance to be halved and indicate the cost of each."
+    }
+   ],
+   "lead": "Sense; plan;* *act;* *repeat. That is the principle of autonomy."
+  },
+  {
+   "id": "part-6-make-it-yours",
+   "title": "Part 6 — Make It Yours",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Each of these is worth +5 points. None are required. Each needs a short-written explanation of what you did and what you observed."
+    },
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "Range shading",
+       "text": "Color returns by range, green for far and red for close, so a threat reads at a glance."
+      },
+      {
+       "id": "B",
+       "label": "Proximity alarm",
+       "text": "Sound the buzzer when the nearest return drops below a threshold you choose, with the pitch rising as it gets closer."
+      }
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Flight test reality",
+     "text": "Time-of-Flight sensors can be misled by dark surfaces, glass, or objects struck at a grazing angle, as insufficient light returns to the sensor. A matte cardboard surface facing the sensor represents a simple scenario, whereas a black chair leg positioned at a 30-degree angle might be misidentified as empty space. When your autonomous vehicle collides with an object it should have detected, that constitutes valuable data: record the nature of the surface, what the sensor reported, and what it should have reported. Then, report the incident. Any serious investigation into autonomy failures begins at precisely this point."
+    }
+   ]
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "A servo needs a pulse every 20 ms, and in Part 2 you generated those pulses with `delayMicroseconds()` and delay. Of each 20 ms frame, how much time is spent producing the pulse and how much is spent waiting? Give both as percentages. Then explain why a hardware timer is preferred."
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "Report the slope and intercept of your calibration fit. State plainly what your sensor does wrong, and explain what that error does to the radar map you built in Part 2."
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "You first drove the servo without any library at all. Explain what the library actually adds, name the specific thing that breaks in the by-hand version, and describe the situation in which you would go back to writing the pulses yourself."
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "Report both wheel deadbands. Explain why two identical motors have different thresholds, and what that means for a vehicle that is supposed to drive in a straight line."
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Report your scan time and your blind distance from the Part 5 checkpoint. If the rover had to drive twice as fast, what would you change first, and what would it cost?"
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q6",
+     "label": "Q6",
+     "text": "Include your annotated Part 5 code. Then, in a short paragraph, describe the sense-plan-act cycle in your own words and name one crewed or uncrewed vehicle that would be impossible without it.",
+     "mono": true
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both names on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "pulseServo(us)",
+       "Your own driver: pulse high for us microseconds, then wait out the 20 ms frame."
+      ],
+      [
+       "myServo.attach(pin)",
+       "Hands the pin to the Servo library, which generates the same pulses on a timer."
+      ],
+      [
+       "myServo.write(deg)",
+       "Commands an angle from 0 to 180. Returns immediately; the motion takes time."
+      ],
+      [
+       "analogWrite(pin, n)",
+       "Duty cycle as average power, n from 0 to 255. Not a position command."
+      ],
+      [
+       "sensor.setScaling(n)",
+       "Trades reach against resolution: 1 gives 255 mm at 1 mm, 3 gives 765 mm at 3 mm."
+      ],
+      [
+       "readRangeSingleMillimeters()",
+       "One time-of-flight measurement in mm, in the direction the mast points."
+      ],
+      [
+       "muxU31.write(P11, H)",
+       "Powers up the rangefinder through the I2C GPIO expander. Nothing works without it."
+      ],
+      [
+       "x = CX + r·cos(θ)",
+       "Polar to cartesian. Screen y is subtracted because it grows downward."
+      ],
+      [
+       "v = (L + R) / 2",
+       "Differential drive forward velocity from two motor commands."
+      ],
+      [
+       "w = (R − L) / K",
+       "Differential drive yaw rate. Equal commands go straight; opposite commands spin."
+      ],
+      [
+       "Deadband",
+       "The command below of what a motor does not turn at all. Static friction, not a fault."
+      ],
+      [
+       "Sense, plan, act",
+       "Measure the world, decide from the measurement, execute. The autonomy cycle."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "Last week the vehicle learned which way it was pointing. This week it learned what is in front of it, and then it decided where to go. A servo told you that a number can live in the width of a pulse; a rangefinder on a mast told you that a map can be built one measurement at a time; two wheels told you that steering is just arithmetic on a pair of numbers. Next week you will close the loop properly, and the rover shall stop guessing."
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries"
+}

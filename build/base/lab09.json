@@ -1,0 +1,744 @@
+{
+ "id": "lab09",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 9: Control",
+ "subtitle": "Bench Qualification — Making a Machine Arrive",
+ "libraries": "VL6180X (by Pololu), PCA95x5 (by hideakitai), Anitracks_ADS7142, Adafruit_GFX, Adafruit_ST7789. You also need step_response.py from Canvas and a laptop with Python. Lab PCs reset nightly, so reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "**Wall-E did not come back!** The vehicle landed and surveyed for eleven days, but after starting its return leg, stopped answering. Nobody knows whether it was the guidance, the drive, or the ground underneath it."
+    },
+    {
+     "t": "p",
+     "text": "You work at *Event Horizon Propulsion Labs* *Inc*., at the bench where a next and better rover will be designed. The mission is to tell a machine to go somewhere and have it arrived."
+    },
+    {
+     "t": "p",
+     "text": "If a motor is commanded to move to a specific position, it may overshoot, stop prematurely, or oscillate back and forth without stabilizing. The resulting behavior will depend on the gearbox, the battery, and the weight of the system at that moment."
+    },
+    {
+     "t": "p",
+     "text": "A controller is the algorithm that makes a machine arrive at a target point instead of near it. Today you build one, break it three times on purpose, and measure how badly."
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes. Make it arrive."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "CLOSED-LOOP POSITION CONTROL — BENCH QUALIFICATION. The controller shall compute error as the difference between a commanded setpoint and a measured position, and shall update at a fixed interval, so that its gains carry physical units. Proportional, integral and derivative terms will be computed from that error, from its accumulation over time, and from its rate of change. Actuator output will be constrained to the physical range of the drive, and integration will be suspended whenever the actuator is saturated. Step response will be characterized by rising time, overshoot, settling time and steady-state error. Gains qualified on one surface will be re-qualified on another before flight."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand every term in the mission briefing. That is the mission.*"
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "What a Controller Actually Is",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Four elements in a loop: i) the setpoint is where you want to be; ii) the measurement is where you currently are; iii) the error is the difference between the two; and iv) the actuator is the only thing you can modify. A controller is a rule that converts the error into a command for the actuator, and executes repeatedly, fast enough to prevent the system from spiraling out of control between decisions."
+    },
+    {
+     "t": "p",
+     "text": "That is the entire architecture, and it has not changed since its early days in the 1920s. Everything after this is choosing the rule."
+    },
+    {
+     "t": "h",
+     "text": "Three Terms, Three Questions",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Each term looks at the same error signal and asks something different about it."
+    },
+    {
+     "t": "p",
+     "text": "**P action asks:** how far am I right now? The output is proportional to present error, so it pushes hard when you are far away, and stops pushing when you are close. That last part sounds like a feature and is the source of most of your problems."
+    },
+    {
+     "t": "p",
+     "text": "**I action asks:** how long have I been off? The output is proportional to errors accumulated over time. It refuses to accept a standing error, because the accumulation grows until something finally moves. It is also the term that will happily wind itself into a state it cannot get out of."
+    },
+    {
+     "t": "p",
+     "text": "**D action asks:** how fast is the error changing? The output is proportional to the rate of change, so it applies to the brakes before you arrive rather than after. It also amplifies noise, because the derivative of a noisy signal is a much noisier one."
+    },
+    {
+     "t": "h",
+     "text": "Doing Calculus with Two Numbers and a Clock",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Two of the three terms need calculus, and, in code, both are one line of arithmetic."
+    },
+    {
+     "t": "p",
+     "text": "**A derivative is a rate,** and you cannot get a rate from a single number. You need two readings and the time between them:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "rate = (value_now - value_before) / (time between them)"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "If the error was 40 mm and 0.05 seconds later it is 30 mm, then the error is changing at (30 − 40) / 0.05, which is −200 mm per second. Negative because it is shrinking. That is the whole operation."
+    },
+    {
+     "t": "p",
+     "text": "The division is the part people leave out. Without it you only have how much the value has changed since last time, and that depends entirely on how often you look. If sampling occurs twice as fast and every difference is half as big, while the world carries on doing exactly what it was doing."
+    },
+    {
+     "t": "p",
+     "text": "**An integral is an accumulation,** and you build it one thin rectangle at a time:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "total = total + value * dt"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Each pass through the loop adds a rectangle whose height is the current value and whose width is the time since the last pass. Add up all the rectangles and you have the area under the curve, which is what an integral is."
+    },
+    {
+     "t": "p",
+     "text": "If the error sits at 10 mm for three seconds, the accumulation is 30 millimeter-seconds. Look at the units: they are not millimeters anymore. It answers how large the error is, and for how long, which is a different question from how large the error is right now."
+    },
+    {
+     "t": "p",
+     "text": "The multiplication is the part people leave out here, and it does the same job in reverse. When sampling is twice as fast, each rectangle is half as wide, and there are twice as many of them, and the total does not move."
+    },
+    {
+     "t": "p",
+     "text": "**Both operations need dt, for opposite reasons.** Divide by it to get a rate. Multiply by it to get an accumulation."
+    },
+    {
+     "t": "p",
+     "text": "Here are both, computed on the same falling error at dt = 0.05 s:"
+    },
+    {
+     "t": "table",
+     "head": [
+      "t (s)",
+      "error (mm)",
+      "difference (mm)",
+      "derivative (mm/s)",
+      "rectangle (mm)",
+      "integral (mm·s)"
+     ],
+     "rows": [
+      [
+       "0.00",
+       "40",
+       "—",
+       "—",
+       "—",
+       "0.00"
+      ],
+      [
+       "0.05",
+       "30",
+       "–10",
+       "–200",
+       "1.50",
+       "1.50"
+      ],
+      [
+       "0.10",
+       "22",
+       "–8",
+       "–160",
+       "1.10",
+       "2.60"
+      ],
+      [
+       "0.15",
+       "16",
+       "–6",
+       "–120",
+       "0.80",
+       "3.40"
+      ]
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Why the Interval Is Held Fixed",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "All of that only works if you know the value of dt. A loop that reads a sensor, redraws a screen, and sends data to the serial port does not take the same amount of time for each iteration, and a fluctuating dt causes both operations to fluctuate as well."
+    },
+    {
+     "t": "p",
+     "text": "So, the control law does not run as fast as it can. It runs every 50 ms, while the rest of the loop is free to be as slow as it likes. Thus, dt becomes a constant you chose rather than a number you inherited, and a gain written down on Thursday still means the same thing on Friday."
+    },
+    {
+     "t": "h",
+     "text": "What a Step Response Looks Like",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Command a sudden change of setpoint and watch what happens on the way. Five numbers describe the journey, and those five numbers are what the word “better” has to mean in this lab."
+    },
+    {
+     "t": "p",
+     "text": "**Rise time:** how long to travel from 10% to 90% of the change."
+    },
+    {
+     "t": "p",
+     "text": "**Overshoot:** how far past the target it goes, as a percentage of the step size."
+    },
+    {
+     "t": "p",
+     "text": "**Settling time:** the last moment it leaves a band around its final value. Use ±5%."
+    },
+    {
+     "t": "p",
+     "text": "**Steady-state error:** how far from the target it finally parks."
+    },
+    {
+     "t": "p",
+     "text": "**Time constant:** for a response with no overshoot, the time taken to cover 63% of the change. One number that says how sluggish the plant is."
+    },
+    {
+     "t": "p",
+     "text": "You cannot tune what you do not measure, and “it looks better” is not a measurement. The Python script on Canvas reads your log and computes all five."
+    },
+    {
+     "t": "h",
+     "text": "Why P Alone Cannot Get There",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Below a duty cycle of approximately 50, analogWrite does not spin the wheel at all. At that level, the motor torque is insufficient to overcome static friction, so the command is sent but nothing happens. As the error decreases, the proportional term also drops below 50, and the correction ceases to be effective. The P term alone brings the system closer to the target but does not reach it exactly; increasing Kp replaces that error with oscillation rather than eliminating it."
+    },
+    {
+     "t": "p",
+     "text": "Integral action is the only term that can keep growing while nothing at all is happening. That is exactly why it fixes a standing error, and exactly why it winds up."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "Say it back",
+     "text": "No calculator and no hardware. Answer these before you open the IDE.\n\n**(a)** Name the four things in the loop and say which one you may change directly.\n\n**(b)** Which of the three terms could produce a non-zero output when the error is non-zero but completely unchanging?\n\n**(c)** Suppose you drop the dt out of the derivative line and keep everything else. Imagine also that your loop then runs twice as fast. What happens to the number associated with the term D?\n\n**(d)** If your P-only controller parks 10 mm short every single time; explain why raising Kp is not the fix, and which term would be.\n\n**(e)** You add a D-term and the wheels start buzzing. The distance sensor reports in steps of 3 mm; divide one step (maybe noise) by dt and say what rate it reports — for a rover that did not move at all.\n\n**Answer at sign off.** Parts (d) and (e) describe the two failures that motivate the I-action and then punish D-action. State the order in which you should add terms; explain why that order and not the reverse?"
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-run-the-numbers",
+   "title": "Part 0 — Run the Numbers",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Use Kp = 5.0, Ki = 1.0, Kd = 0.15, dt = 0.05 s, and a motor deadband of 50 counts."
+    },
+    {
+     "t": "p",
+     "text": "**(a)** Continue the table from the Background for two more samples, with errors of 11 mm and 8 mm. Give the derivative and the running integral at each."
+    },
+    {
+     "t": "p",
+     "text": "**(b)** The error is 30 mm. What does the P term contribute? Is that inside the actuator range of 0 to 255?"
+    },
+    {
+     "t": "p",
+     "text": "**(c)** The error is stuck at 10 mm and nothing is moving. How many seconds until the integral term alone contributes 50 counts, which is the smallest command that turns a wheel?"
+    },
+    {
+     "t": "p",
+     "text": "**(d)** The rover is closing on the target at 100 mm per second. What does the D term contribute, and what is its sign relative to the P term?"
+    },
+    {
+     "t": "p",
+     "text": "**(e)** With Kp = 5.0 and a deadband of 50 counts, what is the smallest error that P alone can still act on? That number is your predicted steady-state error, and you will measure it in Part 2."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "Paper before power",
+     "text": "Show your instructor all five answers before you plug anything in.\n\n**Write (e) on the board.** Every group must predict a steady-state error before running a motor. In Part 2 you will find out whose plant agrees with the arithmetic.\n\n**Answer at sign off.** In item (c), the integral takes several seconds to do anything at all. Describe what that means for a vehicle that must react in under a second, and what it means for one holding position on a slope for a minute."
+    }
+   ],
+   "lead": "Predict the controller before you meet it. Two of these predictions get measured later."
+  },
+  {
+   "id": "part-1-build-the-controller",
+   "title": "Part 1 — Build the Controller",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Create a sketch called **lab9_control**. The complete sketch is below. The sensor, display, motor, and button code are identical to what you have used since Lab 7. The control law is the new part; it has two blanks for you to complete. The three gains are known to work on this hardware currently interval."
+    },
+    {
+     "t": "code",
+     "code": [
+      "/*  lab9_control.ino",
+      " *  CESC 325L Lab 9 — Bench Qualification",
+      " *  Serial output: t_ms,setpoint,measured,error,u",
+      " *  Paste Serial Monitor output into a .csv for step_response.py.",
+      " */",
+      "",
+      "#include <Wire.h>",
+      "#include <VL6180X.h>",
+      "#include <PCA95x5.h>",
+      "#include <Adafruit_GFX.h>",
+      "#include <Adafruit_ST7789.h>",
+      "",
+      "#define RIGHT_BUTTON A0",
+      "#define BUZZ_PIN     2",
+      "#define AIN1         0",
+      "#define AIN2         1",
+      "#define BIN1         8",
+      "#define BIN2         A2",
+      "#define TFT_CS       4",
+      "#define TFT_RST      17",
+      "#define TFT_DC       3",
+      "#define SCALING      3",
+      "",
+      "VL6180X sensor;",
+      "PCA9535 muxU31;",
+      "Adafruit_ST7789 tft = Adafruit_ST7789(TFT_CS, TFT_DC, TFT_RST);",
+      "GFXcanvas16 canvas(240, 135);",
+      "",
+      "// ----- Control parameters -----",
+      "#define DT_MS   50                       // control interval in milliseconds",
+      "const float DT = DT_MS / 1000.0;         // seconds; every gain depends on this",
+      "",
+      "// You can change this for your experiment",
+      "float Kp = 5.0;                          // counts per mm",
+      "float Ki = 0.0;                          // counts per mm·s   (zero until Part 3)",
+      "float Kd = 0.0;                          // counts per mm/s   (zero until Part 4)",
+      "#define BETA 0.2                         // derivative filter  (Part 4)",
+      "",
+      "float integral   = 0;",
+      "float lastError  = 0;",
+      "float dFiltered  = 0;                     // filtered derivative",
+      "int   cycle      = 0;",
+      "int   overruns   = 0;",
+      "",
+      "// You can change this for your experiment",
+      "int setpointNear = 200;                   // mm",
+      "int setpointFar  = 400;",
+      "int setpoint     = 200;",
+      "bool lastBtn     = true;",
+      "",
+      "// ----- Motor helper -----      // This is different from Lab 7 — only works for Back & Forth",
+      "void drive(int speed) {",
+      "  int s = constrain(abs(speed), 0, 255);",
+      "  if (speed > 0) {",
+      "    analogWrite(AIN1, s);  analogWrite(AIN2, 0);",
+      "    analogWrite(BIN1, s);  analogWrite(BIN2, 0);  // THE ORDER MAY BE REVERSED!",
+      "  } else if (speed < 0) {",
+      "    analogWrite(AIN1, 0);  analogWrite(AIN2, s);",
+      "    analogWrite(BIN1, 0);  analogWrite(BIN2, s);  [[ask:a1|Does the rover try to reach the target?]]",
+      "  } else {",
+      "    analogWrite(AIN1, 0);  analogWrite(AIN2, 0);",
+      "    analogWrite(BIN1, 0);  analogWrite(BIN2, 0);",
+      "  }",
+      "}",
+      "",
+      "// ----- Control law -----",
+      "int control(float error) {",
+      "  integral += error * DT;",
+      "",
+      "  float derivative = (error - lastError) / DT;",
+      "  // dFiltered += (derivative - dFiltered) * BETA;  // smoothed derivative (for later)",
+      "",
+      "  lastError = error;",
+      "",
+      "  float u = [[gap:g1|float u = ▢; (three terms)]];                         // three terms",
+      "",
+      "  if (u >  255) { u =  255; integral -= error * DT; }  // anti-windup",
+      "  if (u < -255) { u = -255; integral -= error * DT; }  // Try commenting these lines later!",
+      "",
+      "  return (int)u;",
+      "}",
+      "",
+      "// ----- Display -----",
+      "void updateDisplay(int measured, float error, int u) {",
+      "  canvas.fillScreen(ST77XX_BLACK);",
+      "  canvas.setTextSize(2);",
+      "  canvas.setCursor(0, 0);",
+      "  canvas.setTextColor(ST77XX_CYAN);",
+      "  canvas.print(\"SP:   \"); canvas.println(setpoint);",
+      "  canvas.setTextColor(ST77XX_WHITE);",
+      "  canvas.print(\"DIST: \"); canvas.println(measured);",
+      "  canvas.setTextColor(error > 0 ? ST77XX_RED : ST77XX_GREEN);",
+      "  canvas.print(\"ERR:  \"); canvas.println((int)error);",
+      "  canvas.setTextColor(ST77XX_YELLOW);",
+      "  canvas.print(\"U:    \"); canvas.println(u);",
+      "  canvas.print(\"OVR:  \"); canvas.println(overruns);",
+      "  tft.drawRGBBitmap(0, 0, canvas.getBuffer(), 240, 135);",
+      "}",
+      "",
+      "// ----- Setup -----",
+      "  void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "",
+      "  Wire.begin();",
+      "  muxU31.attach(Wire, 0x20);",
+      "  muxU31.polarity(PCA95x5::Polarity::ORIGINAL_ALL);",
+      "  muxU31.direction(0xFCFF);",
+      "  muxU31.write(PCA95x5::Port::P11, PCA95x5::Level::H);  // enable rangefinder",
+      "",
+      "  sensor.init();",
+      "  sensor.configureDefault();",
+      "  sensor.setScaling(SCALING);",
+      "  sensor.setTimeout(30);                  // 30 ms: a lost sample, not a lost interval",
+      "",
+      "  pinMode(RIGHT_BUTTON, INPUT);",
+      "  pinMode(BUZZ_PIN, OUTPUT);",
+      "",
+      "  tft.init(135, 240);",
+      "  tft.setRotation(1);",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "  tft.setTextSize(3);",
+      "  tft.setTextColor(ST77XX_CYAN);",
+      "  tft.setCursor(10, 20);",
+      "  tft.println(\"PID Control\");",
+      "  tft.setTextColor(ST77XX_YELLOW);",
+      "  tft.setCursor(10, 60);",
+      "  tft.println(\"Bench Qual\");",
+      "  delay(1000);",
+      "",
+      "  Serial.println(\"t_ms,setpoint,measured,error,u\");",
+      "}",
+      "",
+      "// ----- Main loop -----",
+      "void loop() {",
+      "  bool btn = digitalRead(RIGHT_BUTTON);",
+      "  if (!btn && lastBtn) {                  // Pressing the button changes the setpoint",
+      "    setpoint = (setpoint == setpointNear) ? setpointFar : setpointNear;",
+      "    integral = 0;  dFiltered = 0;         // reset on new step",
+      "    tone(BUZZ_PIN, 1000, 100);",
+      "  }",
+      "  lastBtn = btn;",
+      "",
+      "  static unsigned long lastRun = 0;",
+      "  unsigned long now = millis();",
+      "  if (now - lastRun < DT_MS) return;      // nothing happens until the interval elapses",
+      "  lastRun = now;",
+      "",
+      "  int measured = sensor.readRangeSingleMillimeters();",
+      "  float error  = [[gap:g2|float error  = ▢;]];                    ",
+      "  int u = control(error);",
+      "  drive(u);",
+      "",
+      "  Serial.print(now);       Serial.print(\",\");",
+      "  Serial.print(setpoint);  Serial.print(\",\");",
+      "  Serial.print(measured);  Serial.print(\",\");",
+      "  Serial.print(error);     Serial.print(\",\");",
+      "  Serial.println(u);",
+      "",
+      "  if (cycle++ % 5 == 0) updateDisplay(measured, error, u);",
+      "  if (millis() - now > DT_MS) overruns++;",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "**Two blanks:** *The first is the control law: three terms, three gains, one sum. The second is the error: setpoint minus measured value, or vice versa (you must check the signs). If you get the sign wrong, the rover speeds away from the target; if you get the direction wrong, it starts spinning wildly.*"
+    },
+    {
+     "t": "p",
+     "text": "The anti-windup lines undo the accumulation on any step where the actuator is saturated. When the actuator is already doing everything, it can, adding to the integral cannot help and will only take longer to unwind afterwards."
+    },
+    {
+     "t": "p",
+     "text": "The display gets one pass in five because a full canvas redraw is about 65 kB over SPI and costs over 20 ms of your 50 ms budget. The overrun counter checks the assumption this whole lab rests on: if a pass takes longer than the interval, dt is not what you think it is, and neither are your gains."
+    },
+    {
+     "t": "p",
+     "text": "Every run is captured by copying the Serial Monitor output and pasting it into a .csv file. The step itself is the right button: it jumps the setpoint between 100 and 300 mm, so every group produces the same repeatable input."
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "Motor jumpers on bat, big power switch ON and plug the USB in before switching the battery on, or the serial port may not survive the motors starting. Get the sign of the error wrong and the rover drives away from the target at full speed instead of toward it; keep a hand near the switch on the first run."
+    }
+   ],
+   "lead": "Fixed interval, real dt, constrained output. Then it is a controller."
+  },
+  {
+   "id": "part-2-p-only",
+   "title": "Part 2 — P Only",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Ki and Kd stay at zero. Place the target board about 300 mm away, start logging, press the button, and let it settle. Save the capture as run_P.csv and run the analyzer:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "python3 step_response.py run_P.csv"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "It finds the step, computes all five numbers, prints them, and saves an annotated plot. If you would rather use Excel: plot column C against column A and take the numbers by hand. The Python route is faster but not strictly required (Matlab is another option too)."
+    },
+    {
+     "t": "p",
+     "text": "Repeat the whole run at Kp = 2.0 and at Kp = 15.0."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Five numbers, three gains",
+     "text": "Show your instructor the annotated plot and the printed metrics for Kp = 2.0, 5.0 and 15.0.\n\n**Check your timing first.** Report your overrun count for the run. If it is not zero, your interval is not 50 ms, and none of the other numbers on this page mean what you think they mean. Fix that before you read anything else.\n\n**Check your prediction.** Compare your measured steady-state error at Kp = 5.0 against the number you calculated in Part 0(e). Report both. If they disagree by more than a few millimeters, say what your arithmetic did not know about your rover.\n\n**Compute the trade.** From your three runs, work out how steady-state error scales with Kp. If tripling Kp cut the error by roughly a third, what Kp would you need for 1 mm, and what does the Kp = 15.0 run tell you about whether you can have it?\n\n**Answer at sign off.** At high Kp the controller stops behaving like a controller and starts behaving like a switch. Name that behavior and say which of the five numbers gets worse while the others get better."
+    }
+   ],
+   "lead": "One term. Measure everything. This is the reference every later run is compared against."
+  },
+  {
+   "id": "part-3-add-i",
+   "title": "Part 3 — Add I",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Return Kp to 5.0 and bring Ki up from zero: try 0.25, 1.0 and 4.0. Capture a step at each. The steady-state error should collapse toward zero, and something you have not seen yet should appear on the way there."
+    },
+    {
+     "t": "p",
+     "text": "Then produce windup deliberately. Start a step, and while the rover is still driving, hold it still with your hand for five seconds. Let go. Watch what it does and watch the u column while it does it."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Offset gone, overshot arrived",
+     "text": "Show your instructor the P and PI plots. It is possible to overlay the plots using the analyzer with two filenames, but if you do not have experience with Python, simply display them as they are.\n\n**Quantify what you traded.** Put the five numbers for P and for PI side by side. Steady-state errors improved; name every one of the other four numbers that got worse.\n\n**Time the windup.** From your held-rover capture, measure how long the rover took to come back under control after you let it go. Using Ki and the error you held it at, estimate how large the integral had grown. Compare that to the 255-count actuator limit.\n\n**Answer at sign off.** Comment on the two anti-windup lines from Part 1 and repeat the hold. Explain what those two lines bought you."
+    }
+   ],
+   "lead": "The offset dies, but two new problems arise."
+  },
+  {
+   "id": "part-4-add-d",
+   "title": "Part 4 — Add D",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Keep your best Kp and Ki. Bring Kd up from zero: try 0.05, 0.15 and 0.5 (or similar ones). The overshoot should fall. The wheels may start buzzing and the u column may start jumping between samples."
+    },
+    {
+     "t": "p",
+     "text": "That is D differentiating your sensor noise. At SCALING 3 the sensor reports in steps of 3 mm, so one flickering least significant bit becomes 3 divided by 0.05, or 60 mm per second of speed that never happened. Kd multiplies that and sends it to the wheels."
+    },
+    {
+     "t": "p",
+     "text": "The fix is already in your sketch. Look at the three lines inside `control()` that compute the derivative: they compute the raw rate, then blend it into `dFiltered` using BETA. With Kd at zero these lines did nothing. Now they matter. BETA sets how much of each new estimate is believed. Small values give a smooth derivative that lags reality; large values follow the truth closely and bring the noise along with it. Try BETA at 0.2, then at 0.05 and 0.5. There is no correct value, only the one that works on your rover."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A PID loop with saturation handling and a filtered derivative. That is not a teaching version; it is what ships. Flight control surfaces, reaction wheels, cruise control, the thermal loop in a 3D printer and the attitude held on the drone outside, all run this, with the same four numbers and the same two failure modes you produced on purpose this afternoon."
+    },
+    {
+     "t": "check",
+     "id": "c5",
+     "name": "Three controllers, one table",
+     "text": "Show your instructor a single table with the five numbers for P, PI and PID, and the annotated overlay plot of all three.\n\n**Defend one row.** Pick the controller you would put on the next rover and justify it using two of the five numbers.\n\n**Answer at sign off.** Show what happens with BETA at 1.0 and at 0.02. One of them removes the filter entirely and one of them removes the derivative entirely. Say which is which and why."
+    }
+   ],
+   "lead": "Brakes before arrival, and a noise problem you have solved before."
+  },
+  {
+   "id": "part-5-make-it-yours",
+   "title": "Part 5 — Make It Yours",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Each is worth **+3 points**. None are required. Each needs a short-written explanation of what you did and what you observed."
+    },
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "Close the second loop",
+       "text": "Run the same `control()` function on heading instead of distance, using an azimuth angle from the Compass, driving the turn rate instead of the forward speed. You need to either change the helper function `drive(int speed)` to make the rover rotate instead of moving straight or write another one. Don’t worry a lot if it doesn’t work as expected; the compass is very unstable!"
+      },
+      {
+       "id": "B",
+       "label": "Feed forward the deadband",
+       "text": "Add sign(u) times the deadband to any non-zero output, so the smallest command the controller can issue is one that moves a wheel. Measure the steady-state error before and after with Ki set to zero."
+      },
+      {
+       "id": "C",
+       "label": "Ramp instead of step",
+       "text": "Replace the step with a setpoint that ramps at a fixed rate. Report which of the five numbers stops being meaningful and what you would measure instead."
+      },
+      {
+       "id": "D",
+       "label": "Schedule the gains",
+       "text": "Switch gain sets automatically based on measured response, or on a surface detection of your own design (increase the switch gain with |error|). Show it changing surfaces without being told."
+      },
+      {
+       "id": "E",
+       "label": "Log to the card",
+       "text": "Log every run straight to the SD card instead of the serial port, so a capture survives the port dropping when the motors start."
+      }
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Flight test reality",
+     "text": "The serial port and the motors share a battery, and a stalled motor pulls enough current to brown out the processor mid-capture. If a log ends abruptly or the numbers turn into nonsense partway through, that is not a corrupt file; it is a power event, and it is exactly the class of fault that ends missions. Note when it happens, note what the rover was doing, and report it to your instructor."
+    }
+   ]
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "An error of 20 mm holds steady for 2 seconds while the loop runs at 50 ms. Compute the accumulated integral in millimeter-seconds, first by adding up the rectangles and then by multiplying the error by the elapsed time. Now do it again for a loop running at 25 ms. Explain in one sentence why the answer did not change, and what would have changed if the dt had been left out of the formula."
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "Draw the block diagram of your controller: setpoint, error, the three terms, saturation, plant, and the feedback path. Label where the anti-windup lines act."
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "Report your five numbers for P, PI and PID in one table. Explain why P alone leaves a steady-state error, using your deadband number from Part 0(e) rather than a general statement."
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "Report the five numbers for hard floor and carpet with identical gains. Name the physical property that changed and trace how it produced each of the differences you measured."
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q5",
+     "label": "Q5",
+     "text": "Include your annotated `control()` function, and describe, in a short paragraph, a system you have used this week that contains a PID loop, and say which of the five numbers its designers most likely optimized for.",
+     "mono": true
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab, with your tuning log and plots attached. Both names on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "setpoint, measurement, error",
+       "Where you want to be, where you are, the difference. Error drives everything."
+      ],
+      [
+       "u = Kp*e + Ki*I + Kd*D",
+       "The control law. Present error, accumulated error, rate of change of error."
+      ],
+      [
+       "integral += error * dt",
+       "Accumulation in mm·seconds. Without dt it is a per-loop sum and means nothing."
+      ],
+      [
+       "(error - lastError) / dt",
+       "Rate of change in mm per second. Divide by time or it is only a difference."
+      ],
+      [
+       "Anti-windup",
+       "Undo the accumulation on any step where the actuator is saturated."
+      ],
+      [
+       "Deadband",
+       "The command below which nothing moves. Sets the floor on P-only steady-state error."
+      ],
+      [
+       "Rise time",
+       "Time from 10% to 90% of the commanded change."
+      ],
+      [
+       "Overshoot",
+       "How far past the target, as a percentage of the step size."
+      ],
+      [
+       "Settling time",
+       "The last moment the response leaves a ±5% band."
+      ],
+      [
+       "Steady-state error",
+       "The distance from the target where it finally parks."
+      ],
+      [
+       "Time constant",
+       "Time to cover 63% of the change. Meaningful only without overshoot."
+      ],
+      [
+       "The plant",
+       "Everything outside your code: motors, mass, friction, floor. It changes without warning."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "Measuring something is one job, but changing it is a hardcore one. Today you changed one machine on purpose and then measured whether it had helped. This is the honest definition of engineering anybody has managed to write down. You learned the thing nobody says out loud about control: the gains do not belong to the controller, they belong to the plant, and the plant is a floor, a battery and a mass that will all be different next week. Wall-E is still out there somewhere (T~T) ! The next one arrives."
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries"
+}
