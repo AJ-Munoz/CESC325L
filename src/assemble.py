@@ -21,7 +21,7 @@ rng = random.Random()
 def code_for(lab, cid):
     key = f"{lab}.{cid}"
     if key not in codes:
-        codes[key] = f"{rng.choice(WORDS)}-{rng.randint(10, 99)}"
+        codes[key] = f"{rng.choice(WORDS)}-{rng.choice([x for x in range(10, 100) if x not in (13, 14, 69, 88)])}"
     return codes[key]
 
 
@@ -63,12 +63,15 @@ def split_function(blocks, name):
     raise SystemExit(f"function {name} not found")
 
 
+fname = lambda n: f"{n}.json" if n.startswith("ble") else f"lab{n}.json"
+
+
 def build_lab(n):
-    lab = json.loads((ROOT / "build" / "base" / f"lab{n}.json").read_text())
+    lab = json.loads((ROOT / "build" / "base" / fname(n)).read_text())
     ex = EXTRAS.get(n, {})
-    lab["id"] = f"lab{n}"
+    lab["id"] = fname(n)[:-5]
     lab["footer"] = "ERAU Prescott · Fall 2026"
-    lab["note"] = "The Word lab document is your main reference. This page is optional: use it if it helps you work through the lab."
+    lab.setdefault("note", "The Word lab document is your main reference. This page is optional: use it if it helps you work through the lab.")
     for name, spec in ex.get("builds", {}).items():
         for s in lab["sections"]:
             if any(b["t"] == "code" and any(FN.match(l) and FN.match(l).group(1) == name for l in b["code"]) for b in s["blocks"]):
@@ -93,11 +96,16 @@ def build_lab(n):
         chk = {}
         for gid, spec in ex["checks"].items():
             spec = dict(spec)
-            for k in ("ref", "accept"):
+            for k in ("ref", "accept", "show"):
                 if k in spec:
-                    spec[k] = [enc(x) for x in spec[k]]
+                    spec[k] = enc(spec[k]) if isinstance(spec[k], str) else [enc(x) for x in spec[k]]
             chk[gid] = spec
         lab["checks"] = chk
+    for Dn in ex.get("downloads", []):
+        hit = [b for sec in lab["sections"] for b in sec["blocks"] if b["t"] == "code" and any(Dn["at"] in l for l in b["code"])]
+        if not hit:
+            raise SystemExit(f"lab{n}: download anchor not found")
+        hit[0]["download"] = Dn["name"]
     for T in ex.get("tools", []):
         done = False
         for s in lab["sections"]:
@@ -123,12 +131,16 @@ index = []
 out = ROOT / "labs"
 out.mkdir(exist_ok=True)
 for n, status in LABS:
-    base = json.loads((ROOT / "build" / "base" / f"lab{n}.json").read_text())
-    entry = {"n": n, "title": base["title"], "subtitle": base["subtitle"], "status": status}
+    base = json.loads((ROOT / "build" / "base" / fname(n)).read_text())
+    entry = {"n": n, "id": fname(n)[:-5], "title": base["title"], "subtitle": base["subtitle"], "status": status}
     index.append(entry)
-    if status == "companion":
+    if status in ("companion", "online"):
         lab = build_lab(n)
-        (out / f"lab{n}.json").write_text(json.dumps(lab, ensure_ascii=False, indent=1))
+        for s in lab["sections"]:
+            for b in s["blocks"]:
+                if b["t"] == "mc":
+                    b["answer"] = enc(str(b["answer"]))
+        (out / fname(n)).write_text(json.dumps(lab, ensure_ascii=False, indent=1))
         entry["checkpoints"] = sum(b["t"] == "check" for s in lab["sections"] for b in s["blocks"])
         entry["builds"] = sum(b["t"] == "build" for s in lab["sections"] for b in s["blocks"])
 (out / "index.json").write_text(json.dumps({"course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab", "term": "ERAU Prescott · Fall 2026", "labs": index}, ensure_ascii=False, indent=1))

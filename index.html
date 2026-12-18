@@ -17,7 +17,7 @@ pre,.scroll{overflow-x:auto}code{font-family:var(--mono);font-size:.9em;overflow
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.wrap{max-width:1100px;margin:0 auto;padding-inline:max(16px,4vw)}
+.wrap{max-width:1560px;margin:0 auto;padding-inline:max(16px,4vw)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -81,8 +81,8 @@ main{padding-block:clamp(24px,4vw,48px)}
 section.sec{background:var(--pan);border-radius:16px;padding:clamp(20px,3.5vw,40px);margin-bottom:20px}
 section.sec>h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0;font-weight:600}
 .lead{color:var(--mute);font-style:italic;margin:6px 0 0}
-.body{max-width:860px}
-.body p,.body li{max-width:72ch}
+.body{max-width:1320px}
+.body p,.body li{max-width:90ch}
 h3{font-size:19px;margin:30px 0 8px;font-weight:600}
 h4.h3{font-size:17px;margin:22px 0 6px;font-weight:600}
 .fig{margin:16px 0}.fig img{max-width:100%;height:auto;border-radius:8px;background:#fff}
@@ -140,6 +140,7 @@ a.lcard:hover,a.lcard:focus-visible{border-color:var(--acc)}
 .qhit small{color:var(--mute);font-size:13px}
 .qhit .def{color:var(--acc2);font-weight:600}
 a.qhit:hover code{text-decoration:underline}
+.lsub{grid-column:1/-1;font-size:22px;margin:18px 0 0;font-weight:600}
 .lcard.word{background:transparent;border:1.5px dashed var(--line)}
 .lcard.word .num{color:var(--mute)}
 </style>
@@ -174,6 +175,29 @@ details.learn dt code{font-size:13.5px;background:var(--pan);border:1px solid va
 details.learn dd{margin:0;font-size:15px}
 .bi{font-size:16px;padding:0 6px;margin:0 2px;width:6.5em}
 .write{margin:14px 0;display:grid;gap:6px}.write label{font-size:15px}.write .note{margin:0}
+.gh{display:inline-flex;gap:4px;margin-left:6px;vertical-align:baseline}
+.gb{font:500 12.5px Geist,system-ui,sans-serif;border:1px solid var(--line);background:var(--pan);color:var(--ink);border-radius:6px;padding:2px 8px;min-height:26px;cursor:pointer}
+.gb:disabled{opacity:.4;cursor:default}
+.gxs{padding:0 16px}.gxs:has(.gx:not(:empty)){padding:4px 16px 12px;border-top:1px dashed var(--line)}
+.gx{display:block;font:14px/1.45 Geist,system-ui,sans-serif;margin:6px 0 0}
+.gx:empty{display:none}
+.gxh{display:block;color:var(--ink);background:color-mix(in srgb,var(--acc) 10%,var(--pan));border-left:3px solid var(--acc);padding:4px 10px;border-radius:0 6px 6px 0}
+.gxa{display:block;color:var(--mute);padding:4px 10px}
+.mc{background:var(--cbg);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:18px 0}
+.mcq{margin:0 0 10px}
+.mco{display:grid;gap:8px}
+.mco button{text-align:left;border:1.5px solid var(--line);background:var(--pan);color:var(--ink);border-radius:9px;padding:10px 12px;min-height:44px;font-size:15px}
+.mco button.right{border-color:var(--ok);background:var(--okbg)}
+.mco button.wrong{border-color:var(--acc2)}
+.mcf{margin:10px 0 0;font-size:15px}.mcf.ok{color:var(--ok)}.mcf.no{color:var(--acc2)}
+.mcf.ok{color:var(--ink)}.mcf.ok::first-letter{color:var(--ok)}
+.dl{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.dl a{display:inline-grid;text-decoration:none;color:var(--ink);gap:0;line-height:1.3}
+.dl small{font-size:13px;color:var(--mute);font-weight:400}
+body.nochk .reg{display:none}
+body.nochk .hgrid{grid-template-columns:minmax(0,1fr)}
+.dlbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0 -4px}
+.dlbar .note{margin:0;flex:1 1 260px}
 .todo{border-top:1px dashed var(--line);padding:12px 16px 14px;display:grid;gap:10px}
 .todo h4{margin:0;font-size:14px;font-weight:600}
 .todo label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
@@ -253,6 +277,8 @@ body.preview #rep{display:block}
 .paper .ans{white-space:pre-wrap;margin:4px 0 14px;padding:8px 10px;border-left:3px solid #ccc}
 .paper .empty{color:#b00;font-style:italic}
 .paper .qt{font-weight:600;margin:12px 0 0}
+.paper .score{font-size:15px;margin:14px 0 0;padding:8px 12px;background:#f3f3f3;border-radius:6px}
+.paper td code{font-size:12.5px}
 .paper h2 .pts{float:right;font-weight:500;font-size:13px;color:#555}
 .paper .rk{font-weight:500;font-size:13px;margin-left:6px}.paper .rk.ok{color:#11804a}.paper .rk.no{color:#c83c00}.paper .rk.na{color:#666}
 .paper .meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 20px}
@@ -313,7 +339,7 @@ let IDX, D, S, KEY, saveT, CHK = {};
 const DATA = (() => { const el = document.getElementById('lab-data'); return el ? JSON.parse(el.textContent) : null })();
 
 /* ---------- state ---------- */
-const blank = () => ({v:2, names:{}, gaps:{}, gapOk:{}, asks:{}, builds:{}, checks:{}, q:{}, choice:{}});
+const blank = () => ({v:2, names:{}, gaps:{}, gapOk:{}, gx:{}, mc:{}, asks:{}, builds:{}, checks:{}, q:{}, choice:{}});
 function load(k){ try { return JSON.parse(localStorage.getItem(k)) } catch(e){ return null } }
 function save(){ clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch(e){} }, 250) }
 const get = p => p.split('.').reduce((o,k) => o?.[k], S);
@@ -345,9 +371,21 @@ function hlLine(line, live = true){
     const k = marks[c.charCodeAt(0) - 0xE100];
     const no = (k.t === 'gap' ? GAPS : ASKS).find(x => x.id === k.id)?.no ?? '';
     if (!live) return k.t === 'gap' ? '<span class="gap" title="' + esc(k.lab) + '">▢ ' + no + '</span>' : '<span class="ask">// ' + esc(k.lab) + '</span>';
-    if (k.t === 'gap') return '<input class="gi" id="gap-' + k.id + '" data-k="gaps.' + k.id + '" data-gap="' + k.id + '" size="24" placeholder="' + no + ' complete this" aria-label="' + no + ': ' + esc(k.lab) + '" spellcheck="false" autocomplete="off"><span class="gm" id="gm-' + k.id + '"></span>';
+    if (k.t === 'gap') return '<input class="gi" id="gap-' + k.id + '" data-k="gaps.' + k.id + '" data-gap="' + k.id + '" size="24" placeholder="' + no + ' complete this" aria-label="' + no + ': ' + esc(k.lab) + '" spellcheck="false" autocomplete="off"><span class="gm" id="gm-' + k.id + '"></span>' + gapHelp(k.id);
     return '<span class="ask">// ' + esc(k.lab) + '</span> <span class="c">//</span> <input class="ci" id="ask-' + k.id + '" data-k="asks.' + k.id + '" size="32" placeholder="' + no + ' answer here, as a comment" aria-label="' + no + ': ' + esc(k.lab) + '" autocomplete="off">';
   });
+}
+function gapHelp(id){
+  const c = CHK[id]; if (!c || !(c.hint || c.show)) return '';
+  return '<span class="gh">' + (c.hint ? '<button type="button" class="gb" data-act="ghint" data-g="' + id + '">Hint</button>' : '') +
+    (c.show ? '<button type="button" class="gb" data-act="gshow" data-g="' + id + '" title="Try first: this unlocks after your first attempt or a hint">Show answer</button>' : '') + '</span>';
+}
+function drawHelp(id){
+  const c = CHK[id], x = S.gx[id] || {}, el = document.getElementById('gx-' + id); if (!el || !c) return;
+  const no = GAPS.find(g => g.id === id)?.no || '';
+  el.innerHTML = (x.hint && c.hint ? '<span class="gxh"><b>' + no + ' hint:</b> ' + fmt1(c.hint) + '</span>' : '') + (x.shown && c.show ? '<span class="gxa"><b>' + no + ' answer:</b> <code>' + esc(dec(c.show)) + '</code></span>' : '');
+  const btn = document.querySelector('[data-act=gshow][data-g="' + id + '"]');
+  if (btn) btn.disabled = !(String(S.gaps[id] || '').trim() || x.hint || x.shown);
 }
 function numberMarks(lines){
   lines.forEach(l => l.replace(MARK_RE, (m, t, id, lab) => {
@@ -357,7 +395,11 @@ function numberMarks(lines){
 }
 function codeBox(lines, out, learn){
   return '<div class="code' + (out ? ' out' : '') + '">' + (out ? '<span class="tag">Serial Monitor</span>' : '') +
-    '<pre><code>' + (out ? esc(lines.join('\n')) : lines.map(l => hlLine(l)).join('\n')) + '</code></pre>' + learnBox(learn) + '</div>';
+    '<pre><code>' + (out ? esc(lines.join('\n')) : lines.map(l => hlLine(l)).join('\n')) + '</code></pre>' + helpBox(lines) + learnBox(learn) + '</div>';
+}
+function helpBox(lines){
+  const ids = []; lines.forEach(l => l.replace(/\[\[gap:([\w-]+)\|/g, (m, id) => { if (CHK[id]?.hint || CHK[id]?.show) ids.push(id) }));
+  return ids.length ? '<div class="gxs">' + ids.map(id => '<span class="gx" id="gx-' + id + '"></span>').join('') + '</div>' : '';
 }
 function learnBox(L){
   if (!L || !L.length) return '';
@@ -417,7 +459,7 @@ function runner(src, c, names){
 function judge(id){
   const c = CHK[id], v = (S.gaps[id] || '').trim();
   if (!c || !v) return '';
-  if (c.mode === 'match') return (c.accept || []).some(a => norm(dec(a)) === norm(v)) ? 'ok' : 'na';
+  if (c.mode === 'match') return (c.accept || []).some(a => norm(dec(a)) === norm(v)) ? 'ok' : (c.strict ? 'no' : 'na');
   const names = Object.keys(c.vars), refs = (c.ref || []).map(dec);
   const f = runner(prep(v, c), c, names);
   if (f === 'noassign') return 'no';
@@ -437,7 +479,9 @@ function mark(id){
   const r = judge(id), el = document.getElementById('gm-' + id);
   S.gapOk[id] = r;
   const short = el && el.previousElementSibling?.classList.contains('bi');
-  if (el) { el.className = 'gm ' + r; el.textContent = r ? (short ? MARK[r][0][0] : MARK[r][0]) : ''; el.title = r ? MARK[r][1] : '' }
+  const lbl = r === 'na' && D?.kind === 'module' ? ['? can’t check this one', 'This form can’t be checked automatically. Compare it with Show answer.'] : r ? MARK[r] : null;
+  if (el) { el.className = 'gm ' + r; el.textContent = lbl ? (short ? lbl[0][0] : lbl[0]) : ''; el.title = lbl ? lbl[1] : '' }
+  drawHelp(id);
 }
 
 /* ---------- blocks ---------- */
@@ -449,11 +493,13 @@ const R = {
   table: b => '<div class="tbl"><table class="' + (b.head.length > 4 ? '' : 'stack') + '"><thead><tr>' + b.head.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
     b.rows.map(r => '<tr>' + r.map((c, i) => '<td>' + (i === b.codecol ? '<code>' + esc(c) + '</code>' : esc(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>',
   img: b => '<figure class="fig"><img src="' + esc(b.src) + '" alt="' + esc(b.alt || 'Figure from the lab document') + '" loading="lazy"></figure>',
-  code: b => '<div id="' + D.id + '-k' + (b._k ?? '') + '">' + codeBox(b.code, false, b.learn) + '</div>',
+  code: b => '<div id="' + D.id + '-k' + (b._k ?? '') + '">' + (b.download ? '<div class="dlbar"><button class="btn pri" type="button" data-act="dlcode" data-k="' + b._k + '">Download ' + esc(b.download) + '</button><button class="btn" type="button" data-act="cpcode" data-k="' + b._k + '">Copy</button><span class="note" id="dlmsg-' + b._k + '">Save it in your sketch folder, next to the .ino file. Do not edit it.</span></div>' : '') + codeBox(b.code, false, b.learn) + '</div>',
   output: b => codeBox(b.code, true),
   build: b => '<span id="' + D.id + '-k' + (b._k ?? '') + '"></span><div class="build" id="blk-' + b.id + '"></div>',
   check: b => '<div class="check" id="chk-' + b.id + '"></div>',
   tool: b => '<div class="tool" id="tool-' + b.tool + '"></div>',
+  mc: b => '<div class="mc" id="mc-' + b.id + '"></div>',
+  links: b => '<div class="dl">' + b.items.map(x => '<a class="btn" href="' + esc(x.href) + '" download>' + esc(x.label) + '<small>' + esc(x.note || '') + '</small></a>').join('') + '</div>',
   write: b => { const g = GAPS.find(x => x.id === b.id); return '<div class="write"><label for="gap-' + b.id + '"><b>' + (g?.no || '') + '</b> · ' + fmt1(b.label) + ' <span class="note">(write it here or in the Arduino IDE)</span></label><textarea id="gap-' + b.id + '" data-k="gaps.' + b.id + '" class="mine" spellcheck="false" placeholder="your code"></textarea></div>' },
   choice: b => '<div class="choice">' + b.options.map(o => '<label><input type="checkbox" id="ch-' + b.id + '-' + o.id + '" data-k="choice.' + o.id + '"><span><b>' + fmt1(o.label) + '</b>' + fmt1(o.text) + '</span></label>').join('') + '</div>',
   q: b => '<div class="q"><div class="ql"><b>' + esc(b.label) + '</b><div class="qt">' + paras(b.text) + '</div></div><textarea id="q-' + b.id + '" data-k="q.' + b.id + '"' + (b.mono ? ' class="mono" spellcheck="false" placeholder="Paste your code here"' : ' placeholder="Your answer"') + '></textarea></div>'
@@ -484,6 +530,12 @@ function drawBuild(b){
   el.querySelectorAll('[data-gap]').forEach(i => mark(i.dataset.gap));
 }
 const when = t => new Date(t).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+function drawMC(b){
+  const st = S.mc[b.id], el = $('#mc-' + b.id), ans = +dec(b.answer);
+  el.innerHTML = '<p class="mcq"><b>Quick check.</b> ' + fmt1(b.q) + '</p><div class="mco">' + b.options.map((o, i) =>
+    '<button type="button" data-act="mc" data-id="' + b.id + '" data-i="' + i + '" class="' + (st && st.pick === i ? (i === ans ? 'right' : 'wrong') : '') + '" aria-pressed="' + (st?.pick === i) + '">' + fmt1(o) + '</button>').join('') + '</div>' +
+    (st ? '<p class="mcf ' + (st.pick === ans ? 'ok' : 'no') + '">' + (st.pick === ans ? '✓ Correct. ' + fmt1(b.why) : '✗ Not quite. Try another answer.') + '</p>' : '');
+}
 function drawCheck(b){
   const st = S.checks[b.id], el = $('#chk-' + b.id);
   el.className = 'check' + (st ? ' ok' : '');
@@ -514,29 +566,55 @@ function render(){
   $('#libs').textContent = D.libraries ? (D.libraries_label || 'Required libraries') + ': ' + D.libraries : '';
   $('#note').textContent = D.note || '';
   D.sections.forEach(s => s.blocks.forEach(b => {
-    const txt = b.code || [b.text, b.title, ...(b.items || []), ...(b.options || []).map(o => o.text)].filter(Boolean);
+    const txt = b.code || [b.text, b.title, ...(b.items || []), ...(b.options || []).map(o => o.text)].filter(x => typeof x === 'string');
     numberMarks(txt);
     if (b.t === 'write' && !GAPS.find(g => g.id === b.id)) GAPS.push({id: b.id, lab: b.label, no: 'G' + (GAPS.length + 1), area: true});
   }));
   $('#nav').innerHTML = D.sections.map(s => '<a href="#' + D.id + '-' + s.id + '">' + esc(s.title.split(/ [—–-] /)[0].replace(/:.*/, '')) + '</a>').join('');
   $('#main').innerHTML = D.sections.map(s => {
     const inner = (s.lead ? '<p class="lead">' + fmt1(s.lead) + '</p>' : '') + '<div class="body">' + s.blocks.map(b => R[b.t] ? R[b.t](b) : '').join('') +
-      (s.blocks.some(b => b.t === 'q') ? '<div class="bacts"><button class="btn pri" type="button" data-act="preview">Review report and print PDF</button></div><p class="note">Check your names, answers and checkpoints, then print and submit the PDF with your .ino files.</p>' : '') + '</div>';
+      (s.blocks.some(b => b.t === 'q') ? '<div class="bacts"><button class="btn pri" type="button" data-act="preview">' + (D.kind === 'module' ? 'Review summary and print PDF' : 'Review report and print PDF') + '</button></div><p class="note">' + (D.kind === 'module' ? 'The summary shows your fill-ins, quick checks and answers. Print it as a PDF.' : 'Check your names, answers and checkpoints, then print and submit the PDF with your .ino files.') + '</p>' : '') + '</div>';
     return '<section class="sec" id="' + D.id + '-' + s.id + '">' + (s.fold ? '<details class="fold"><summary><h2>' + esc(s.title) + '</h2></summary>' + inner + '</details>' : '<h2>' + esc(s.title) + '</h2>' + inner) + '</section>';
   }).join('') + '<div class="foot"><span>' + esc(D.course) + ' · ' + esc(D.footer) + '</span><button class="btn" type="button" data-act="reset">Clear my answers</button></div>';
   // checkpoint anchors use the lab id so links from the register work
   checks().forEach(c => { const el = $('#chk-' + c.id); if (el) el.insertAdjacentHTML('beforebegin', '<span id="' + D.id + '-' + c.id + '"></span>') });
   builds().forEach(drawBuild);
   checks().forEach(drawCheck);
+  allBlocks().filter(b => b.t === 'mc').forEach(drawMC);
+  document.body.classList.toggle('nochk', !checks().length);
+  $('nav [data-act=preview]').textContent = D.kind === 'module' ? 'Summary' : 'Report';
   fill(document);
   document.querySelectorAll('[data-gap]').forEach(i => mark(i.dataset.gap));
+  Object.keys(CHK).forEach(drawHelp);
   drawReg();
   document.querySelectorAll('.tool').forEach(t => TOOLS[t.id.slice(5)]?.(t));
   document.querySelectorAll('section.sec').forEach(s => io.observe(s));
 }
 
 /* ---------- report ---------- */
+function reportModule(){
+  const n = S.names, a = (v, mono) => v && String(v).trim() ? (mono ? '<pre>' + esc(v) + '</pre>' : '<div class="ans">' + esc(v) + '</div>') : '<div class="ans empty">No answer</div>';
+  const mk = r => r ? ' <span class="rk ' + r + '">' + (r === 'na' ? '? not checked' : MARK[r][0]) + '</span>' : '';
+  const help = id => { const x = S.gx[id] || {}; return x.shown ? 'answer shown' : x.hint ? 'hint used' : '—' };
+  const mcs = allBlocks().filter(b => b.t === 'mc'), qs = allBlocks().filter(b => b.t === 'q');
+  let h = '<h1>' + esc(D.title) + ' — summary</h1><p class="rs">' + esc(D.subtitle) + ' · ' + esc(D.course) + '</p>' +
+    '<div class="meta"><div><b>Team member 1:</b> ' + esc(n.n1 || '—') + '</div><div><b>Team member 2:</b> ' + esc(n.n2 || '—') + '</div>' +
+    '<div><b>Section:</b> ' + esc(n.sec || '—') + '</div><div><b>Printed:</b> ' + esc(new Date().toLocaleString()) + '</div></div>';
+  const done = GAPS.filter(g => S.gapOk[g.id] === 'ok').length, firstMC = mcs.filter(b => S.mc[b.id]?.first).length;
+  h += '<p class="score"><b>' + done + ' of ' + GAPS.length + '</b> fill-ins correct · <b>' + firstMC + ' of ' + mcs.length + '</b> quick checks right on the first try</p>';
+  h += '<h2>Fill-ins</h2><table><thead><tr><th>#</th><th>Line</th><th>Your answer</th><th>Help</th></tr></thead><tbody>' +
+    GAPS.map(g => '<tr><td>' + g.no + '</td><td>' + esc(g.lab) + '</td><td><code>' + esc(S.gaps[g.id] || '') + '</code>' + mk(S.gapOk[g.id]) + '</td><td>' + help(g.id) + '</td></tr>').join('') + '</tbody></table>';
+  if (ASKS.length) h += '<h2>Comment questions</h2>' + ASKS.map(q => '<p class="qt">' + q.no + ' · ' + esc(q.lab) + '</p>' + a(S.asks[q.id])).join('');
+  if (mcs.length) h += '<h2>Quick checks</h2>' + mcs.map(b => { const st = S.mc[b.id], ans = +dec(b.answer);
+    return '<p class="qt">' + fmt1(b.q) + (st ? ' <span class="rk ' + (st.first ? 'ok' : 'no') + '">' + (st.first ? '✓ first try' : '✗ ' + st.tries + ' tries') + '</span>' : '') + '</p><div class="ans">' + (st ? fmt1(b.options[st.pick]) + (st.pick === ans ? '' : ' (last choice)') : '<span class="empty">Not answered</span>') + '</div>' }).join('');
+  if (builds().length) h += '<h2>Build it yourself</h2><table><thead><tr><th>Function</th><th>Approach</th><th>Hints</th><th>Compared</th></tr></thead><tbody>' +
+    builds().map(b => { const s = B(b.id); return '<tr><td>' + esc(b.title) + '</td><td>' + (s.viewed ? 'Opened the code' : 'Built it') + '</td><td>' + s.hints + '/' + b.hints.length + '</td><td>' + (s.cmpEver ? 'Yes' : 'No') + '</td></tr>' }).join('') + '</tbody></table>';
+  if (qs.length) h += '<h2>Questions</h2>' + qs.map(q => '<p class="qt">' + esc(q.label) + '. ' + fmt(q.text) + '</p>' + a(S.q[q.id], q.mono)).join('');
+  $('#paper').innerHTML = h;
+}
 function report(){
+  $('.upload').textContent = D.kind === 'module' ? 'SAVE THIS SUMMARY AS A PDF' : 'DON’T FORGET TO UPLOAD THIS AND YOUR CODE TO CANVAS';
+  if (D.kind === 'module') return reportModule();
   // laid out in the order of the "Lab Reports" rubric so grading goes straight down the page
   const n = S.names, a = (v, mono) => v && String(v).trim() ? (mono ? '<pre>' + esc(v) + '</pre>' : '<div class="ans">' + esc(v) + '</div>') : '<div class="ans empty">No answer</div>';
   let head = ''; const pre = [], qs = [], code = [];
@@ -752,7 +830,7 @@ document.addEventListener('input', e => {
   const k = e.target.dataset?.k; if (!k || !S) return;
   set(k, e.target.type === 'checkbox' ? e.target.checked : e.target.value);
   const g = e.target.dataset.gap;
-  if (g) { clearTimeout(e.target._t); e.target._t = setTimeout(() => { mark(g); save() }, 450) }
+  if (g) { drawHelp(g); clearTimeout(e.target._t); e.target._t = setTimeout(() => { mark(g); save() }, 450) }
 });
 document.addEventListener('submit', e => {
   const f = e.target.closest('.signf'); if (!f) return;
@@ -768,7 +846,18 @@ document.addEventListener('click', e => {
   if (act === 'mode') { const s = B(b.id); s.mode = t.dataset.m; if (s.mode === 'i') s.viewed = true; save(); drawBuild(b) }
   if (act === 'hint') { const s = B(b.id); s.hints = Math.min(s.hints + 1, b.hints.length); save(); drawBuild(b) }
   if (act === 'compare') { const s = B(b.id); s.cmp = !s.cmp; if (s.cmp) s.cmpEver = true; save(); drawBuild(b) }
+  if (act === 'dlcode' || act === 'cpcode') {
+    const blk = allBlocks().find(x => x._k === +t.dataset.k), text = blk.code.join('\n') + '\n', msg = $('#dlmsg-' + t.dataset.k);
+    if (act === 'cpcode') navigator.clipboard?.writeText(text).then(() => { msg.textContent = 'Copied. Paste it into a new tab named ' + blk.download + '.' }, () => { msg.textContent = 'Copy was blocked here: select the code and copy it by hand.' });
+    else try {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'text/plain'})); a.download = blk.download;
+      document.body.appendChild(a); a.click(); a.remove();
+      msg.textContent = 'Downloaded ' + blk.download + '. Move it into your sketch folder. If nothing downloaded, use Copy.';
+    } catch (e) { msg.textContent = 'Download was blocked here: use Copy instead.' }
+  }
   if (act === 'find') openFind();
+  if (act === 'ghint' || act === 'gshow') { const g = t.dataset.g, x = S.gx[g] ??= {}; if (act === 'ghint') x.hint = true; else x.shown = true; save(); drawHelp(g) }
+  if (act === 'mc') { const m = allBlocks().find(x => x.id === t.dataset.id), i = +t.dataset.i, st = S.mc[m.id] ??= {tries: 0}; st.tries++; st.pick = i; if (st.first === undefined) st.first = i === +dec(m.answer); save(); drawMC(m) }
   if (act === 'findclose') closeFind();
   if (act === 'preview') { report(); document.body.classList.add('preview'); scrollTo(0, 0) }
   if (act === 'back') { document.body.classList.remove('preview') }
@@ -790,8 +879,8 @@ const io = new IntersectionObserver(es => es.forEach(x => { if (x.isIntersecting
 let ALL = null;
 async function allLabs(){
   if (ALL) return ALL;
-  const ls = IDX.labs.filter(l => l.status === 'companion');
-  ALL = await Promise.all(ls.map(l => getLab(l.n).then(d => (numberBlocks(d), d))));
+  const ls = IDX.labs.filter(l => l.status !== 'word');
+  ALL = await Promise.all(ls.map(l => getLab(lid(l)).then(d => (numberBlocks(d), d))));
   return ALL;
 }
 const strip = l => l.replace(/\[\[gap:[\w-]+\|[^\]]*\]\]/g, '▢').replace(/\[\[ask:[\w-]+\|([^\]]*)\]\]/g, '// $1');
@@ -832,30 +921,39 @@ document.addEventListener('input', e => { if (e.target.id === 'q') { clearTimeou
 
 /* ---------- routing: #lab03 (or ?lab=03) opens a lab, nothing opens the list ---------- */
 async function getIndex(){ if (DATA) return DATA.index; const r = await fetch('labs/index.json'); return r.json() }
-async function getLab(n){ if (DATA) return DATA.labs['lab' + n]; const r = await fetch('labs/lab' + n + '.json'); if (!r.ok) throw new Error('Lab ' + n + ' not found'); return r.json() }
+const lid = l => l.id || 'lab' + l.n;
+async function getLab(id){ if (DATA) return DATA.labs[id]; const r = await fetch('labs/' + id + '.json'); if (!r.ok) throw new Error(id + ' not found'); return r.json() }
 function want(){
-  const h = location.hash.match(/^#lab(\d+s?)/i), q = new URLSearchParams(location.search).get('lab');
-  const n = h ? h[1] : q ? q.replace(/[^\ds]/gi, '') : '';
-  return n ? (n.match(/^\d+/)[0].padStart(2, '0') + (/s$/i.test(n) ? 's' : '')) : '';
+  const h = location.hash.match(/^#(lab\d+s?|ble\d+)(?=-|$)/i), q = new URLSearchParams(location.search).get('lab');
+  if (h) return h[1].toLowerCase().replace(/^lab(\d)(?!\d)/, 'lab0$1');
+  if (q) { const n = q.replace(/[^\ds]/gi, ''); return n ? 'lab' + n.match(/^\d+/)[0].padStart(2, '0') + (/s$/i.test(n) ? 's' : '') : '' }
+  return '';
+}
+function card(l){
+  const st = load('cesc325-' + lid(l) + '-v2'), done = st ? Object.keys(st.checks || {}).length : 0;
+  const num = l.n.replace(/^0/, '').replace('s', '').replace(/^ble/i, 'B');
+  const name = esc(l.title.replace(/^(Lab \d+\w*|BLE \d+):?\s*/, '').replace(/^Side Quest:\s*/, ''));
+  if (l.status === 'word') return '<div class="lcard word"><span class="num">' + esc(num) + '</span><b>' + name + '</b><span>' + esc(l.subtitle) + '</span><small>Use the Word document for this lab.</small></div>';
+  if (l.status === 'online') {
+    const tried = st ? Object.values(st.gaps || {}).filter(v => String(v).trim()).length : 0;
+    return '<a class="lcard" href="#' + lid(l) + '"><span class="num">' + esc(num) + '</span><b>' + name + '</b><span>' + esc(l.subtitle) + '</span><small' + (tried ? ' class="on"' : '') + '>Online module · ' + (tried ? 'in progress' : 'no TA sign-offs') + (l.builds ? ' · ' + l.builds + ' build-it-yourself' : '') + '</small></a>';
+  }
+  return '<a class="lcard" href="#' + lid(l) + '"><span class="num">' + esc(num) + '</span><b>' + name + '</b><span>' + esc(l.subtitle) + '</span><small' + (done ? ' class="on"' : '') + '>' + (l.n.endsWith('s') ? 'Side quest · ' : '') + (done ? done + ' of ' + l.checkpoints + ' checkpoints signed' : l.checkpoints + (l.checkpoints === 1 ? ' checkpoint' : ' checkpoints') + (l.builds ? ' · ' + l.builds + ' build-it-yourself' : '')) + '</small></a>';
 }
 function showList(){
   document.body.classList.add('list'); document.body.classList.remove('preview');
   D = null; document.title = 'CESC 325L lab companion';
   $('#lcourse').textContent = IDX.course + ' · ' + IDX.term;
-  $('#lgrid').innerHTML = IDX.labs.map(l => {
-    const st = load('cesc325-lab' + l.n + '-v2'), done = st ? Object.keys(st.checks || {}).length : 0;
-    const num = l.n.replace(/^0/, '').replace('s', '');
-    if (l.status !== 'companion') return '<div class="lcard word"><span class="num">' + esc(num) + '</span><b>' + esc(l.title.replace(/^Lab \d+\w*:?\s*/, '')) + '</b><span>' + esc(l.subtitle) + '</span><small>Use the Word document for this lab.</small></div>';
-    return '<a class="lcard" href="#lab' + l.n + '"><span class="num">' + esc(num) + '' + '</span><b>' + esc(l.title.replace(/^Lab \d+\w*:?\s*/, '').replace(/^Side Quest:\s*/, '')) + '</b><span>' + esc(l.subtitle) + '</span><small' + (done ? ' class="on"' : '') + '>' + (l.n.endsWith('s') ? 'Side quest · ' : '') + (done ? done + ' of ' + l.checkpoints + ' checkpoints signed' : l.checkpoints + (l.checkpoints === 1 ? ' checkpoint' : ' checkpoints') + (l.builds ? ' · ' + l.builds + ' build-it-yourself' : '')) + '</small></a>';
-  }).join('');
+  const labs = IDX.labs.filter(l => l.status !== 'online'), mods = IDX.labs.filter(l => l.status === 'online');
+  $('#lgrid').innerHTML = labs.map(card).join('') + (mods.length ? '<h2 class="lsub">Online modules</h2>' + mods.map(card).join('') : '');
 }
 let current = '';
 async function route(){
   closeFind();
   const n = want();
   if (!n) { current = ''; showList(); return }
-  const entry = IDX.labs.find(l => l.n === n);
-  if (!entry || entry.status !== 'companion') { location.hash = ''; return }
+  const entry = IDX.labs.find(l => lid(l) === n);
+  if (!entry || entry.status === 'word') { location.hash = ''; return }
   document.body.classList.remove('list');
   if (current === n) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); return }
   current = n;

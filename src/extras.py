@@ -14,7 +14,8 @@ words  : Word-only labs (listed, no companion page).
 LABS = [
     ("01", "companion"), ("02", "companion"), ("03", "companion"), ("04", "companion"),
     ("05", "companion"), ("06", "companion"), ("06s", "companion"), ("07", "companion"),
-    ("08", "companion"), ("09", "companion"), ("10", "word"), ("11", "companion"),
+    ("08", "companion"), ("09", "companion"), ("10", "companion"), ("11", "companion"),
+    ("ble1", "online"),
 ]
 
 EXTRAS = {
@@ -162,5 +163,32 @@ EXTRAS = {
  },
  "06s": {
   "tools": [{"after": "d = readtable(\"ATT01.csv\");", "tool": "attitude"}],
+ },
+ "10": {
+  "downloads": [{"at": "const char MAIN_page[] PROGMEM", "name": "index.h"}],
+ },
+ "ble1": {
+  "builds": {
+   "tiltToCmd": {"title": "tiltToCmd()",
+    "goal": "Turn a tilt in g into a command from −100 to +100: nothing for small tilts, full command at about 30°, same sign as the tilt.",
+    "guide": ["If the size of the tilt is under `DEAD_G`, return 0.", "Otherwise work out how far past the dead zone it is, as a fraction of the distance from `DEAD_G` to `FULL_G` (0 at the edge of the dead zone, 1 at full tilt).", "Scale that fraction by `CMD_MAX` and keep it between 0 and `CMD_MAX`.", "Give it back the sign of the tilt."],
+    "hints": ["`fabs(g)` is the size of the tilt without its sign.", "`(fabs(g) - DEAD_G) / (FULL_G - DEAD_G)` is 0 at the edge of the dead zone and 1 at full tilt.", "`return g > 0 ? c : -c;`"]},
+   "toPwm": {"title": "toPwm()",
+    "goal": "Turn a command from −100 to +100 into a PWM from −255 to +255 that skips the motor deadband: any non-zero command moves the wheel.",
+    "guide": ["A command of 0 gives 0.", "Map the size of the command from 1..`CMD_MAX` to `MIN_PWM`..255.", "Give it the sign of the command."],
+    "hints": ["`map(value, fromLow, fromHigh, toLow, toHigh)`", "Map `abs(cmd)`, not `cmd`, then put the sign back.", "Starting the map at `MIN_PWM` instead of 0 is what jumps over the deadband from Lab 7."]},
+  },
+  "checks": {
+   "g1": {"mode": "match", "strict": True, "accept": ["1000"], "hint": "Slow is about one blink every two seconds: on for this long, then off for this long.", "show": "1000"},
+   "g2": {"mode": "match", "strict": True, "accept": ["ledChar.written()"], "hint": "Every characteristic can tell you whether a central wrote to it since you last asked.", "show": "ledChar.written()"},
+   "g3": {"mode": "match", "strict": True, "accept": ["HIGH", "1", "true"], "hint": "The other side of the `? :` turns it off.", "show": "HIGH"},
+   "g4": {"mode": "match", "strict": True, "accept": ["!digitalRead(RIGHT_BUTTON)", "digitalRead(RIGHT_BUTTON) == LOW", "digitalRead(RIGHT_BUTTON) == 0", "!digitalRead(A0)", "digitalRead(A0) == LOW", "digitalRead(A0) == 0"], "hint": "Active LOW: the pin reads 0 while pressed, so flip it.", "show": "!digitalRead(RIGHT_BUTTON)"},
+   "g5": {"mode": "match", "strict": True, "accept": ["pressed"], "hint": "The phone should see 01 for down and 00 for up: you already have that value in a variable.", "show": "pressed"},
+   "g6": {"mode": "match", "strict": True, "accept": ["SEND_MS", "200"], "hint": "There is a `#define` for it at the top: 5 times a second.", "show": "SEND_MS"},
+   "g7": {"mode": "match", "accept": ["POD_NAME"], "hint": "It lives in link.h, so both boards agree on it.", "show": "POD_NAME"},
+   "g8": {"mode": "match", "strict": True, "accept": ["!digitalRead(RIGHT_BUTTON)", "digitalRead(RIGHT_BUTTON) == LOW", "digitalRead(RIGHT_BUTTON) == 0", "!digitalRead(A0)", "digitalRead(A0) == LOW", "digitalRead(A0) == 0"], "hint": "Same button, same polarity as Step 4.", "show": "!digitalRead(RIGHT_BUTTON)"},
+   "g9": {"mode": "expr", "num": "int", "vars": {"throttle": [-100, -40, 0, 30, 100], "turn": [-100, -25, 0, 60]}, "ref": ["throttle - turn"], "hint": "Turning right should speed up the left wheel and slow down the right one.", "show": "throttle - turn"},
+   "g10": {"mode": "match", "strict": True, "accept": ["FAILSAFE_MS", "500"], "hint": "There is a `#define` for it at the top of the rover sketch.", "show": "FAILSAFE_MS"},
+  },
  },
 }

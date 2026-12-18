@@ -5,7 +5,7 @@ root = pathlib.Path(__file__).parent
 ix = json.loads((root / "labs/index.json").read_text())
 labs = {}
 for l in ix["labs"]:
-    f = root / "labs" / f"lab{l['n']}.json"
+    f = root / "labs" / ((l.get("id") or "lab" + l["n"]) + ".json")
     if f.exists():
         d = json.loads(f.read_text())
         for s in d["sections"]:

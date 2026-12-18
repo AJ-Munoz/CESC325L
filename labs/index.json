@@ -4,6 +4,7 @@
  "labs": [
   {
    "n": "01",
+   "id": "lab01",
    "title": "Lab 1: Arduino Startup",
    "subtitle": "Mission Control — First Contact",
    "status": "companion",
@@ -12,6 +13,7 @@
   },
   {
    "n": "02",
+   "id": "lab02",
    "title": "Lab 2: Multiplexers, LED Display, Binary, HEX",
    "subtitle": "Launch Sequencer — T-Minus Ten",
    "status": "companion",
@@ -20,6 +22,7 @@
   },
   {
    "n": "03",
+   "id": "lab03",
    "title": "Lab 3: Buttons and Serial",
    "subtitle": "Asteroid Defense — Gatling Turrets",
    "status": "companion",
@@ -28,6 +31,7 @@
   },
   {
    "n": "04",
+   "id": "lab04",
    "title": "Lab 4: Display",
    "subtitle": "Deep Space Navigation — Asteroid Run",
    "status": "companion",
@@ -36,6 +40,7 @@
   },
   {
    "n": "05",
+   "id": "lab05",
    "title": "Lab 5: Environmental Sensing",
    "subtitle": "Sensor Payload Calibration",
    "status": "companion",
@@ -44,6 +49,7 @@
   },
   {
    "n": "06",
+   "id": "lab06",
    "title": "Lab 6: Inertial Measurement Unit",
    "subtitle": "Inertial Guidance — Which Way Is Up",
    "status": "companion",
@@ -52,6 +58,7 @@
   },
   {
    "n": "06s",
+   "id": "lab06s",
    "title": "Lab 6 Side Quest: Flight Recorder",
    "subtitle": "Salvage — The Card Is the Only Witness",
    "status": "companion",
@@ -60,6 +67,7 @@
   },
   {
    "n": "07",
+   "id": "lab07",
    "title": "Lab 7: Distance, Servo and Motors",
    "subtitle": "Prospecting Survey — Map It, Then Move",
    "status": "companion",
@@ -68,6 +76,7 @@
   },
   {
    "n": "08",
+   "id": "lab08",
    "title": "Lab 8: Peak Detection",
    "subtitle": "Diamond Storm — Telling an Event from a Big Number",
    "status": "companion",
@@ -76,6 +85,7 @@
   },
   {
    "n": "09",
+   "id": "lab09",
    "title": "Lab 9: Control",
    "subtitle": "Bench Qualification — Making a Machine Arrive",
    "status": "companion",
@@ -84,17 +94,30 @@
   },
   {
    "n": "10",
+   "id": "lab10",
    "title": "Lab 10: Wireless",
    "subtitle": "Friend or Foe: Ground Station Telemetry Link",
-   "status": "word"
+   "status": "companion",
+   "checkpoints": 4,
+   "builds": 0
   },
   {
    "n": "11",
+   "id": "lab11",
    "title": "Lab 11: Diagnostics",
    "subtitle": "Pre-Flight Checkout: Certifying a Vehicle for Another Mission",
    "status": "companion",
    "checkpoints": 4,
    "builds": 0
+  },
+  {
+   "n": "ble1",
+   "id": "ble1",
+   "title": "BLE 1: Bluetooth Low Energy",
+   "subtitle": "From one radio to a tilt-controlled rover",
+   "status": "online",
+   "checkpoints": 0,
+   "builds": 2
   }
  ]
 }

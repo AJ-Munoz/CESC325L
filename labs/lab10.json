@@ -1,0 +1,881 @@
+{
+ "id": "lab10",
+ "course": "CESC 325L — Fundamentals of Applied Microcontrollers Lab",
+ "title": "Lab 10: Wireless",
+ "subtitle": "Friend or Foe: Ground Station Telemetry Link",
+ "libraries": "WiFiNINA (by Arduino), PCA95x5 (by hideakitai), VL6180X (by Pololu), Arduino_LSM6DSOX, Adafruit_GFX, Adafruit_ST7789. Install via Sketch → Include Library → Manage Libraries. Lab PCs reset nightly, so reinstall every session.",
+ "sections": [
+  {
+   "id": "scenario",
+   "title": "Scenario",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "For the first time in weeks, the vehicle is whole again: the autopilot is holding, and the thrusters are responding; but nobody knows you are here. Deep space is quiet in both directions: you cannot hear the ground, and the ground cannot hear you. Every sensor on board is useless if the data stays on board."
+    },
+    {
+     "t": "p",
+     "text": "Then, a signal appears on the receiver: a UDP packet, `origin unknown`, no encryption. It could be a friendly ground station finally reaching you, or it could be a pirate repeater station spoofing a rescue frequency to lure you in. In deep space, the only way to tell is to answer and see what comes back."
+    },
+    {
+     "t": "p",
+     "text": "*IFF (Identification Friend or Foe) interrogation is not a theoretical exercise; it is the absolute first action an automated platform takes when pinged by an unrecognized signature.*"
+    },
+    {
+     "t": "p",
+     "text": "You have 2 hours and 40 minutes. Get on the network, identify the signal, stream your telemetry to the ground, and put a controller in their hands."
+    },
+    {
+     "t": "callout",
+     "kind": "brief",
+     "title": "MISSION BRIEFING — CLASSIFIED",
+     "text": "COMMUNICATIONS RESTORATION — TELEMETRY DOWNLINK AND COMMAND UPLINK. The vehicle shall connect to the local subspace relay (WiFi access point, no encryption) and obtain a network address. A UDP (User Datagram Protocol) packet containing vehicle identification and sensor telemetry shall be transmitted at regular intervals to a designated ground station address on port 2390. The ground station shall receive, parse, and display incoming telemetry on its navigation display. Callsign verification shall precede data acceptance: unknown callsigns are discarded. A secondary command uplink shall be established via an HTTP server hosted on the vehicle, serving a control interface to any device on the network. Motor commands received via the uplink shall be executed immediately. Delivery of transmitted packets is neither guaranteed nor acknowledged. Datagrams arriving late, twice, or not at all shall be considered nominal."
+    },
+    {
+     "t": "p",
+     "text": "*By the end of this lab, you will understand every term in the mission briefing. That is the mission.*"
+    }
+   ]
+  },
+  {
+   "id": "background",
+   "title": "Background",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "UDP: Why Telemetry Does Not Wait",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "*There is an old joke among network engineers: I would tell you a UDP joke, but you might not get it.* If you did not get it, it will not be repeated. Now seriously, that is not a flaw in the joke; that is the entire protocol."
+    },
+    {
+     "t": "p",
+     "text": "Everything you have sent so far traveled over a physical wire: serial prints, I2C register reads, SPI display commands. Wireless is different: packets can be lost. TCP (Transmission Control Protocol) handles this by retransmitting and waiting for acknowledgment, which guarantees delivery but takes time. A telemetry stream that arrives late is worse than one that drops a frame, because late data shows you the past while the vehicle lives in the present."
+    },
+    {
+     "t": "p",
+     "text": "UDP sends the packet and forgets it. No acknowledgment, no retransmission. If a packet is lost, the next one arrives 200 ms later with fresh data. Every aerospace telemetry system, from ADS-B transponders and spacecraft downlinks to drone video, uses UDP or something like it. Fresh data beats complete data."
+    },
+    {
+     "t": "p",
+     "text": "In this lab, a telemetry packet is a comma-separated string: `CALLSIGN,distance_mm,pitch_deg,millis`. The ground station splits on commas and knows which field is which by position."
+    },
+    {
+     "t": "h",
+     "text": "IFF: Identification Friend or Foe",
+     "lv": 2
+    },
+    {
+     "t": "p",
+     "text": "Every military aircraft carries a transponder that responds to a coded interrogation. No reply, or the wrong code, means unknown, and unknown is treated as hostile. Modern systems (IFF Mode 4 and Mode 5, used by NATO) add cryptography, so a copied reply is useless to whoever copied it. Yours will not. Your callsign in the UDP packet is the IFF response. The ground station checks it before displaying anything."
+    }
+   ],
+   "fold": true
+  },
+  {
+   "id": "part-0-pre-flight-get-on-the-network",
+   "title": "Part 0 — Pre-Flight: Get on the Network",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Create a sketch called wifi_test."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <SPI.h>",
+      "#include <WiFiNINA.h>",
+      "",
+      "char ssid[] = \"EagleNet\";    // change to your network (cellphone hotspot recommended)",
+      "int status = WL_IDLE_STATUS;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "",
+      "  if (WiFi.status() == WL_NO_MODULE) {",
+      "    Serial.println(\"WiFi module not found\");",
+      "    while (true);",
+      "  }",
+      "",
+      "  while (status != WL_CONNECTED) {",
+      "    Serial.print(\"Connecting to \");",
+      "    Serial.println(ssid);",
+      "    status = WiFi.begin(ssid);",
+      "    delay(1000);",
+      "  }",
+      "",
+      "  Serial.println(\"Connected.\");",
+      "  Serial.print(\"IP: \");",
+      "  Serial.println(WiFi.localIP());",
+      "  Serial.print(\"RSSI: \");",
+      "  Serial.print(WiFi.RSSI());",
+      "  Serial.println(\" dBm\");",
+      "}",
+      "",
+      "void loop() { }  // Empty for now."
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Upload and open Serial Monitor at 115200 baud. Write down your IP address; your partner team needs it. If the connection fails: check SSID spelling, verify the WiFiNINA library is installed, and update the firmware: open File → Examples → WiFiNINA → Tools → FirmwareUpdater, then run Tools → WiFi101 / WiFiNINA Firmware Updater."
+    },
+    {
+     "t": "check",
+     "id": "c1",
+     "name": "You have an address",
+     "text": "Show your instructor your IP address on the Serial Monitor.\n\n**Signal quality.** RSSI is reported in dBm. Closer to zero is stronger. A value around −30 dBm is excellent; weaker than −70 dBm is marginal. Report yours.\n\n**Answer at sign off.** Your board connected to an open network with no password. Name one reason a flight-test telemetry link might also use no encryption, and one reason it should not.",
+     "pw": "ion-28"
+    }
+   ],
+   "lead": "No link without an address. No address without a network."
+  },
+  {
+   "id": "part-1-beacon-who-are-you",
+   "title": "Part 1 — Beacon: Who Are You?",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "You need a partner team for this part. One board sends a beacon; the other listens and checks the callsign."
+    },
+    {
+     "t": "h",
+     "text": "Task 1.1: Send a beacon",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Create beacon_send. Each button press transmits your callsign as a UDP packet."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <SPI.h>",
+      "#include <WiFiNINA.h>",
+      "#include <WiFiUdp.h>",
+      "",
+      "char ssid[] = \"EagleNet\";",
+      "int status = WL_IDLE_STATUS;",
+      "",
+      "IPAddress groundStation = {[[gap:g1|IPAddress groundStation = {▢, ▢, ▢, ▢};]], [[gap:g2|IPAddress groundStation = {▢, ▢, ▢, ▢};]], [[gap:g3|IPAddress groundStation = {▢, ▢, ▢, ▢};]], [[gap:g4|IPAddress groundStation = {▢, ▢, ▢, ▢};]]};  // COMPLETE: partner's IP (commas needed)",
+      "unsigned int port = 2390;",
+      "",
+      "WiFiUDP Udp;",
+      "#define RIGHT_BUTTON A0  [[ask:a1|Why doesn’t this line need a semicolon?]]",
+      "char callsign[] = \"EAGLE-67\";   // Choose your own",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "  pinMode(RIGHT_BUTTON, INPUT);",
+      "",
+      "  while (status != WL_CONNECTED) {",
+      "    status = WiFi.begin(ssid);",
+      "    delay(1000);",
+      "  }",
+      "  Serial.print(\"Online at \");",
+      "  Serial.println(WiFi.localIP());",
+      "  Udp.begin(port);",
+      "}",
+      "",
+      "bool lastBtn = true;",
+      "",
+      "void loop() {",
+      "  bool btn = digitalRead(RIGHT_BUTTON);",
+      "",
+      "  if (!btn && lastBtn) {",
+      "    Udp.beginPacket(groundStation, port);",
+      "    Udp.write(callsign);",
+      "    Udp.endPacket();",
+      "    Serial.print(\"Beacon sent: \");",
+      "    Serial.println(callsign);",
+      "  }",
+      "  lastBtn = btn;",
+      "}"
+     ]
+    },
+    {
+     "t": "h",
+     "text": "Task 1.2: Receive the beacon",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "On your partner’s board, create beacon_receive:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <SPI.h>",
+      "#include <WiFiNINA.h>",
+      "#include <WiFiUdp.h>",
+      "",
+      "char ssid[] = \"EagleNet\";",
+      "int status = WL_IDLE_STATUS;",
+      "unsigned int port = 2390;",
+      "char buffer[256];",
+      "",
+      "WiFiUDP Udp;",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "",
+      "  while (status != WL_CONNECTED) {",
+      "    status = WiFi.begin(ssid);",
+      "    delay(1000);",
+      "  }",
+      "  Serial.print(\"Listening at \");",
+      "  Serial.println(WiFi.localIP());",
+      "  Udp.begin(port);",
+      "}",
+      "",
+      "void loop() {",
+      "  int size = Udp.parsePacket();",
+      "  if (size) {",
+      "    int len = Udp.read(buffer, 255);",
+      "    buffer[len] = '\\0';  [[ask:a2|<— What’s '\\0' needed for?]]",
+      "",
+      "    Serial.print(\"Signal from \");",
+      "    Serial.print(Udp.remoteIP());",
+      "    Serial.print(\": \");",
+      "    Serial.println(buffer);",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Press the button on one board. The other prints your callsign. Swap roles and verify both directions work."
+    },
+    {
+     "t": "check",
+     "id": "c2",
+     "name": "First contact",
+     "text": "Show your instructor both boards: press the button on one, the callsign appears on the other.\n\n**Answer at sign off.** You sent a callsign as plain text. Anyone on the network can read it, copy it, and retransmit it as their own. That is called a replay attack. Name one thing you could add to the packet that would make a copied callsign useless to whoever copied it.",
+     "pw": "vector-61"
+    }
+   ],
+   "lead": "Transmit first. Identify second. Trust never."
+  },
+  {
+   "id": "part-2-telemetry-downlink",
+   "title": "Part 2 — Telemetry Downlink",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "The vehicle now streams sensor data continuously. Create telemetry_vehicle by combining your WiFi and UDP code with the rangefinder and IMU from previous labs. The vehicle sends a comma-separated telemetry string every 200 ms."
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <SPI.h>",
+      "#include <WiFiNINA.h>",
+      "#include <WiFiUdp.h>",
+      "#include <Wire.h>",
+      "#include <VL6180X.h>",
+      "#include <PCA95x5.h>",
+      "#include <Arduino_LSM6DSOX.h>",
+      "",
+      "char ssid[] = \"EagleNet\";",
+      "int status = WL_IDLE_STATUS;",
+      "IPAddress groundStation = {[[gap:g5|IPAddress groundStation = {▢, ▢, ▢, ▢};]], [[gap:g6|IPAddress groundStation = {▢, ▢, ▢, ▢};]], [[gap:g7|IPAddress groundStation = {▢, ▢, ▢, ▢};]], [[gap:g8|IPAddress groundStation = {▢, ▢, ▢, ▢};]]};  [[ask:a3|What should be here?]]",
+      "unsigned int port = 2390;",
+      "",
+      "WiFiUDP Udp;",
+      "VL6180X sensor;",
+      "PCA9535 muxU31;",
+      "char callsign[] = \"EAGLE-67\";",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "",
+      "  Wire.begin();",
+      "  muxU31.attach(Wire, 0x20);",
+      "  muxU31.polarity(PCA95x5::Polarity::ORIGINAL_ALL);",
+      "  muxU31.direction(0xFCFF);",
+      "  muxU31.write(PCA95x5::Port::P11, PCA95x5::Level::H);  // enable rangefinder",
+      "",
+      "  sensor.init();",
+      "  sensor.configureDefault();",
+      "  sensor.setScaling(3);",
+      "  sensor.setTimeout(100);",
+      "  IMU.begin();",
+      "",
+      "  while (status != WL_CONNECTED) {",
+      "    status = WiFi.begin(ssid);",
+      "    delay(1000);",
+      "  }",
+      "  Serial.print(\"Transmitting from \");",
+      "  Serial.println(WiFi.localIP());",
+      "  Udp.begin(port);",
+      "}",
+      "",
+      "unsigned long lastSend = 0;",
+      "",
+      "void loop() {",
+      "  if (millis() - lastSend < 200) return;",
+      "  lastSend = millis();",
+      "",
+      "  int dist = sensor.readRangeSingleMillimeters();",
+      "",
+      "  float ax, ay, az;",
+      "  static float pitch = 0;   // keep the last good value",
+      "  if (IMU.accelerationAvailable()) {",
+      "    IMU.readAcceleration(ax, ay, az);",
+      "    pitch = atan2(ax, az) * 180.0 / PI;",
+      "  }",
+      "",
+      "  // Telemetry packet: CALLSIGN,distance,pitch,timestamp",
+      "  String pkt = String(callsign) + \",\"   // This is just a big message!",
+      "             + String(dist) + \",\"",
+      "             + String(pitch, 1) + \",\"",
+      "             + String(millis());",
+      "",
+      "  Udp.beginPacket(groundStation, port);",
+      "  Udp.print(pkt);",
+      "  Udp.endPacket();",
+      "",
+      "  Serial.println(pkt);",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "On the ground station, create telemetry_ground. Start from beacon_receive and add the TFT:"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <SPI.h>",
+      "#include <WiFiNINA.h>",
+      "#include <WiFiUdp.h>",
+      "#include <Adafruit_GFX.h>",
+      "#include <Adafruit_ST7789.h>",
+      "",
+      "char ssid[] = \"EagleNet\";",
+      "int status = WL_IDLE_STATUS;",
+      "unsigned int port = 2390;",
+      "char buffer[256];",
+      "WiFiUDP Udp;",
+      "",
+      "#define TFT_CS  4",
+      "#define TFT_RST 17",
+      "#define TFT_DC  3",
+      "Adafruit_ST7789 tft = Adafruit_ST7789(TFT_CS, TFT_DC, TFT_RST);",
+      "",
+      "char friendlyCall[] = \"EAGLE-67\";  // expected callsign",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "",
+      "  tft.init(135, 240);",
+      "  tft.setRotation(1);",
+      "  tft.fillScreen(ST77XX_BLACK);",
+      "  tft.setTextColor(ST77XX_CYAN);",
+      "  tft.setTextSize(2);",
+      "  tft.setCursor(10, 10);",
+      "  tft.println(\"GROUND STATION\");",
+      "  tft.setCursor(10, 40);",
+      "  tft.println(\"LISTENING...\");",
+      "",
+      "  while (status != WL_CONNECTED) {",
+      "    status = WiFi.begin(ssid);",
+      "    delay(1000);",
+      "  }",
+      "  Serial.print(\"Ground station at \");",
+      "  Serial.println(WiFi.localIP());",
+      "  Udp.begin(port);",
+      "}",
+      "",
+      "void displayTelemetry(String id, String dist, String pitch, String t, bool isFriend) {",
+      "  [[gap:g9|complete this part on your own]]",
+      "  // Clear the screen. Then:",
+      "  //   Line 1: callsign -- green if isFriend, red if not",
+      "  //   If isFriend is false, stop here. The contact is shown; its data is not.",
+      "  //   Line 2: \"DIST:\"  + distance in mm",
+      "  //   Line 3: \"PITCH:\" + pitch in degrees",
+      "  //   Line 4: \"T:\"     + timestamp",
+      "  // You have drawn formatted text on the TFT since Lab 4.",
+      "}",
+      "",
+      "void loop() {",
+      "  int size = Udp.parsePacket();",
+      "  if (size) {",
+      "    int len = Udp.read(buffer, 255);",
+      "    buffer[len] = '\\0';",
+      "    String pkt = String(buffer);",
+      "",
+      "    int c1 = pkt.indexOf(',');          // Find the first comma",
+      "    int c2 = pkt.indexOf(',', c1 + 1);  // Start looking second comma after first comma",
+      "    int c3 = pkt.indexOf(',', c2 + 1);  // This is similar to the above",
+      "",
+      "    String id    = pkt.substring(0, c1);",
+      "    String dist  = pkt.substring(c1 + 1, c2);",
+      "    String pitch = pkt.substring(c2 + 1, c3);",
+      "    String t     = pkt.substring(c3 + 1);",
+      "    bool isFriend = (id == friendlyCall);  [[ask:a4|IF NOT A FRIEND, WHY FRIEND SHAPED?]]",
+      "    Serial.print(isFriend ? \"FRIEND | \" : \"UNKNOWN - DISCARDED | \");",
+      "    displayTelemetry(id, dist, pitch, t, isFriend);",
+      "    Serial.println(pkt);",
+      "  }",
+      "}"
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A telemetry downlink with identification filtering. The vehicle transmits its state to the ground; the ground decides whether to trust it before displaying anything. ADS-B (Automatic Dependent Surveillance — Broadcast) works exactly this way: every aircraft continuously broadcasts its position, altitude, velocity, and callsign over UDP-like radio. Air traffic control receives, filters, and displays it. The protocol you just wrote is smaller but structurally identical."
+    },
+    {
+     "t": "check",
+     "id": "c3",
+     "name": "Live telemetry",
+     "text": "Show your instructor: the vehicle streams data, the ground station displays it on the TFT with a FRIEND indication. Change the callsign on the vehicle and show the ground station rejecting the unknown signal.\n\n**Measure your update rate.** Watch the timestamp field. How many packets arrive per second? Is it the 5 Hz you expect? If packets are missing, that is real packet loss, and it is data: report what you observe.\n\n**Answer at sign off.** You are sending at 5 Hz. If the ground station misses 3 packets in a row, the display is 600 ms stale. Name one situation where 600 ms of stale data is acceptable and one where it would be dangerous.",
+     "pw": "pitch-21"
+    }
+   ],
+   "lead": "The ground station needs to see what the vehicle sees."
+  },
+  {
+   "id": "part-3-command-uplink-fly-it-from-your-p",
+   "title": "Part 3 — Command Uplink: Fly It from Your Phone",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "In Part 2 the vehicle talked, and the ground listened. Now it is reverses: the vehicle hosts a small web page, and any phone on the network can open it and drive."
+    },
+    {
+     "t": "p",
+     "text": "**You are not learning web development today.** The interface (the buttons, the colors, the layout) is written for you, and lives in a file you copy without reading. It is scenery! Your job is the part you have been doing for nine weeks: read an incoming command, decide what it means, and drive the motors. That is Task 3.2, and it is the part you are responsible for understanding."
+    },
+    {
+     "t": "h",
+     "text": "Task 3.1: Copy the controller page",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "Create a second file in your sketch folder called index.h (use Notepad not Arduino IDE, save it using all files option, not as .txt type). Copy the block below into it and do not modify it. It is the phone screen: a gamepad drawn in a browser."
+    },
+    {
+     "t": "code",
+     "code": [
+      "const char MAIN_page[] PROGMEM = R\"=====(",
+      "<!DOCTYPE html>",
+      "<html>",
+      "<head>",
+      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">",
+      "<style>",
+      "  body { background:#222; color:#fff; font-family:sans-serif; text-align:center; }",
+      "  .controller { display:flex; flex-wrap:wrap; justify-content:center;",
+      "                align-items:center; gap:18px; margin:18px auto; }",
+      "  .pad  { display:grid; grid-template-columns:repeat(3,64px);",
+      "          grid-template-rows:repeat(3,64px); gap:6px; margin:0; }",
+      "  .btn  { border:none; border-radius:50%; background:#444; color:#fff;",
+      "          font-size:20px; font-weight:bold; }",
+      "  .btn:active { background:#888; }",
+      "  .sys  { display:block; width:78px; height:34px; border-radius:6px;",
+      "          font-size:12px; border:none; background:#444; color:#fff; margin:6px auto; }",
+      "  .a { background:#28a745; } .b { background:#dc3545; }",
+      "  .x { background:#007bff; } .y { background:#ffc107; color:#222; }",
+      "</style>",
+      "</head>",
+      "<body>",
+      "  <h1>EAGLE-67 UPLINK</h1>",
+      "",
+      "  <div class=\"controller\">",
+      "",
+      "    <div class=\"pad\">",
+      "      <div></div><button class=\"btn\" onclick=\"ctrl('UP')\">&#9650;</button><div></div>",
+      "      <button class=\"btn\" onclick=\"ctrl('LEFT')\">&#9664;</button>",
+      "      <button class=\"btn\" onclick=\"ctrl('CENT')\">&bull;</button>",
+      "      <button class=\"btn\" onclick=\"ctrl('RIGHT')\">&#9654;</button>",
+      "      <div></div><button class=\"btn\" onclick=\"ctrl('DOWN')\">&#9660;</button><div></div>",
+      "    </div>",
+      "",
+      "    <div>",
+      "      <button class=\"sys\" onclick=\"ctrl('BACK')\">BACK</button>",
+      "      <button class=\"sys\" onclick=\"ctrl('START')\">START</button>",
+      "    </div>",
+      "",
+      "    <div class=\"pad\">",
+      "      <div></div><button class=\"btn y\" onclick=\"ctrl('Y')\">Y</button><div></div>",
+      "      <button class=\"btn x\" onclick=\"ctrl('X')\">X</button><div></div>",
+      "      <button class=\"btn b\" onclick=\"ctrl('B')\">B</button>",
+      "      <div></div><button class=\"btn a\" onclick=\"ctrl('A')\">A</button><div></div>",
+      "    </div>",
+      "",
+      "  </div>",
+      "",
+      "  <p id=\"status\">Last command: none</p>",
+      "",
+      "<script>",
+      "  function ctrl(cmd) {",
+      "    fetch(cmd);                       // send the command; do not reload the page",
+      "    document.getElementById(\"status\").innerHTML = \"Last command: \" + cmd;",
+      "  }",
+      "</script>",
+      "</body>",
+      "</html>",
+      ")=====\";"
+     ],
+     "download": "index.h"
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Optional, for the curious",
+     "text": "Not on the report, not on the checkpoint. That one `fetch()` line is the only interesting thing on the page. When you tap UP, the browser quietly asks the vehicle for a page called \"/UP\" and throws the answer away. It never receives a new page, so the screen never blinks. The technique is called AJAX, and it is why a web app feels like an app instead of a form. You are using it, not building it."
+    },
+    {
+     "t": "h",
+     "text": "Task 3.2: Write the command parser",
+     "lv": 3
+    },
+    {
+     "t": "p",
+     "text": "This is your part. Create ground_control.ino in the same sketch folder. Add the index.h file vie Sketch → Add File, or the tab menu → New Tab"
+    },
+    {
+     "t": "code",
+     "code": [
+      "#include <SPI.h>",
+      "#include <WiFiNINA.h>",
+      "#include \"index.h\"",
+      "",
+      "char ssid[] = \"EagleNet\";",
+      "int status = WL_IDLE_STATUS;",
+      "WiFiServer server(80);   // Port 80 is the default for HTTP",
+      "",
+      "#define AIN1     0",
+      "#define AIN2     1",
+      "#define BIN1     8",
+      "#define BIN2     A2",
+      "#define BUZZ_PIN 2",
+      "",
+      "unsigned long lastCommand = 0;   // when the last command arrived",
+      "",
+      "void drive(int left, int right) {",
+      "  analogWrite(AIN1, left  > 0 ?  left  : 0);",
+      "  analogWrite(AIN2, left  < 0 ? -left  : 0);",
+      "  analogWrite(BIN1, right < 0 ? -right : 0);",
+      "  analogWrite(BIN2, right > 0 ?  right : 0);",
+      "}",
+      "",
+      "// Builds a valid HTTP reply; provided for you — do not modify.",
+      "String ok(String type, String body) {",
+      "  return \"HTTP/1.1 200 OK\\r\\nContent-Type: \" + type +",
+      "         \"\\r\\nConnection: close\\r\\n\\r\\n\" + body;",
+      "}",
+      "",
+      "void setup() {",
+      "  Serial.begin(115200);",
+      "  delay(3000);",
+      "  pinMode(BUZZ_PIN, OUTPUT);",
+      "",
+      "  while (status != WL_CONNECTED) {",
+      "    status = WiFi.begin(ssid);",
+      "    delay(1000);",
+      "  }",
+      "  server.begin();",
+      "  Serial.print(\"Controller at http://\");",
+      "  Serial.println(WiFi.localIP());",
+      "  lastCommand = millis(); // start the clock; nothing is lost yet",
+      "}",
+      "",
+      "void loop() {",
+      "  // Loss of link: if no command has arrived in 2 seconds, stop the motors.",
+      "  if (millis() - lastCommand > 2000) drive(0, 0);",
+      "",
+      "  WiFiClient client = server.available();",
+      "  if (!client) return;",
+      "",
+      "  String getLine = \"\";",
+      "  String currentLine = \"\";",
+      "  unsigned long start = millis();",
+      "",
+      "  // Read the request. Give up after 1 second so a stalled phone cannot freeze us.",
+      "  while (client.connected() && millis() - start < 1000) {",
+      "    if (client.available()) {",
+      "      char c = client.read();",
+      "      if (c == '\\n') {",
+      "        if (currentLine.startsWith(\"GET \")) getLine = currentLine;",
+      "        if (currentLine.length() == 0) break;",
+      "        currentLine = \"\";",
+      "      } else if (c != '\\r') {",
+      "        currentLine += c;",
+      "      }",
+      "    }",
+      "  }",
+      "",
+      "  int s = getLine.indexOf('/');          // Find the slash",
+      "  int e = getLine.indexOf(' ', s + 1);   // Find the space after it",
+      "  String cmd = \"\";",
+      "  if (s >= 0 && e > s) cmd = getLine.substring(s + 1, e);",
+      "",
+      "  lastCommand = millis();",
+      "",
+      "  if (cmd == \"\") {",
+      "    client.print(ok(\"text/html\", MAIN_page));   // no command: send the controller",
+      "  } else {",
+      "    if      (cmd == \"UP\")    { drive( 200,  200); tone(BUZZ_PIN,  500, 100); }",
+      "    else if (cmd == \"DOWN\")  { drive(-200, -200); tone(BUZZ_PIN,  400, 100); }",
+      "    else if (cmd == \"LEFT\")  { drive(-150,  150); tone(BUZZ_PIN,  600, 100); }",
+      "    else if (cmd == \"RIGHT\") { drive( 150, -150); tone(BUZZ_PIN,  600, 100); }",
+      "    else if (cmd == \"CENT\")  { drive(   0,    0); tone(BUZZ_PIN, 1000, 100); }",
+      "    [[gap:g10|add handlers for A, B, X, Y, START, BACK]]",
+      "    // Follow the pattern above. Choose what each button does:",
+      "    // buzzer tone, NeoPixel color, servo position, or your own idea.",
+      "",
+      "    client.print(ok(\"text/plain\", \"OK\"));       // tell the phone it landed",
+      "    Serial.println(cmd);",
+      "  }",
+      "",
+      "  delay(1);        // let the reply finish going out",
+      "  client.stop();",
+      "}"
+     ]
+    },
+    {
+     "t": "p",
+     "text": "Open a browser on your phone, on the same network, and type the IP address from the Serial Monitor. The controller appears. Press the D-pad and the vehicle moves. Press the center dot and it stops."
+    },
+    {
+     "t": "p",
+     "text": "The `drive()` function is the one you wrote in Lab 8. Everything new is in the middle section: extracting the text following the forward slash from the request, comparing it against a list, and executing the corresponding action. You had already implemented this same structure in Lab 3 when processing commands entered via the Serial Monitor. The only difference lies in the source of the characters."
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Watch out!",
+     "text": "The two-second loss-of-link timer is deliberate. Tap UP and the vehicle drives for two seconds, then stops on its own unless another command arrives. Every real drone does this: if the controller goes quiet, the aircraft does not keep flying on the last instruction it heard. Hold a button down and the browser keeps sending, so it keeps moving."
+    },
+    {
+     "t": "callout",
+     "kind": "built",
+     "title": "What you just built",
+     "text": "A ground station command uplink. The vehicle hosts a web server; the ground station is any phone on the network. Tap a button on your screen, a request crosses the WiFi link, the vehicle parses it and fires its thrusters. This is the same architecture as a drone ground control station, scaled down to a phone and a browser. The pilot does not need special software; they need a network and a URL."
+    },
+    {
+     "t": "check",
+     "id": "c4",
+     "name": "Remote control",
+     "text": "Show your instructor: open the controller on your phone, drive the vehicle forward, turn left, turn right, and stop from the browser. No wires.\n\n**Latency test.** Tap UP and watch the vehicle. Estimate the delay between your tap and the first wheel motion. Is it closer to 50 ms or 500 ms? Where does that delay come from: the network, the parsing, or the motor driver?\n\n**Answer at sign off.** Your vehicle executes every command it receives from anyone on the network. A pirate with a phone and your IP address can drive your spacecraft into a wall. Name one thing you would add to the command uplink to prevent unauthorized control and explain why a password in the URL is not the answer.",
+     "pw": "quasar-59"
+    }
+   ],
+   "lead": "The link goes both ways. Now the ground talks back."
+  },
+  {
+   "id": "part-4-make-it-yours",
+   "title": "Part 4 — Make It Yours",
+   "blocks": [
+    {
+     "t": "p",
+     "text": "Each of the following is worth **+4 points**. None are required. Each needs a short-written explanation of what you did and what you observed. **Test new features in a separate sketch first**, then integrate once they work."
+    },
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "NeoPixel status ring",
+       "text": "Light the NeoPixel ring green when WiFi is connected, red when disconnected, and flash blue on each received command. This is a visual heartbeat; pilots use exactly this pattern on datalink status indicators."
+      },
+      {
+       "id": "B",
+       "label": "Telemetry + control combined",
+       "text": "Merge telemetry_vehicle (Part 2) with ground_control (Part 3) so the vehicle simultaneously streams UDP telemetry to a partner board AND accepts commands from the web controller. Two communication channels, one vehicle. Both sketches open `loop()` with an early return, and whichever one runs first will starve the other. The telemetry guard must become an `if (...) { }` block so the loop keeps going after it. The `if (!client)` return; can stay as it is, but only because nothing follows it: order is what decides which one is allowed to be a return. Something like:"
+      }
+     ]
+    },
+    {
+     "t": "code",
+     "code": [
+      "void loop() {",
+      "  // --- Telemetry downlink, 5 Hz ---",
+      "  if (millis() - lastSend >= 200) {",
+      "    lastSend = millis();",
+      "    int dist = sensor.readRangeSingleMillimeters();",
+      "    // ...build pkt, Udp.beginPacket/print/endPacket...",
+      "  }",
+      "",
+      "  // --- Loss of link ---",
+      "  if (millis() - lastCommand > 2000) drive(0, 0);",
+      "",
+      "  // --- Command uplink ---",
+      "  WiFiClient client = server.available();",
+      "  if (!client) return;",
+      "  ...",
+      "}"
+     ]
+    },
+    {
+     "t": "choice",
+     "id": "ext",
+     "options": [
+      {
+       "id": "A",
+       "label": "Buzzer telegraph",
+       "text": "Map the A and B buttons to send short and long buzzer tones on a partner’s board via UDP, Morse-style. Send \"S\" for short and \"L\" for long; the receiver plays them. Morse is in Lab 1."
+      }
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "warn",
+     "title": "Flight test reality",
+     "text": "WiFi on the Nano Connect is sensitive to power. If the battery is low, the WiFi module may fail to initialize or drop the connection mid-transmission. The Serial Monitor will show \"WiFi module not found\" or the connection loop will run forever. This is not a code bug; it is a power budget problem. When the motors are running and the WiFi is transmitting, the board draws more current than a weak battery can supply. If your link drops under motor load, report the symptom, the battery voltage if you can measure it, and what you observed. That is telemetry about your own vehicle."
+    }
+   ],
+   "lead": "The link is live. Now extend it."
+  },
+  {
+   "id": "lab-report",
+   "title": "Lab Report",
+   "blocks": [
+    {
+     "t": "h",
+     "text": "Pre-Lab Question",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q1",
+     "label": "Q1",
+     "text": "A telemetry system sends one 40-byte UDP packet every 200 ms. Compute the data rate in baud, then in kbaud. An ADS-B transponder broadcasts a 14-byte message twice per second. How does its data rate compare to yours, and why is a smaller packet at a lower rate acceptable for air traffic control?"
+    },
+    {
+     "t": "h",
+     "text": "Reflection Questions",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q2",
+     "label": "Q2",
+     "text": "Compare the communication patterns: UDP (Parts 1 and 2) and HTTP (Part 3). Which one guarantees delivery? Which one is faster? Name one aerospace application where each pattern is the right choice."
+    },
+    {
+     "t": "q",
+     "id": "q3",
+     "label": "Q3",
+     "text": "Your IFF check was a string comparison against a known callsign. Explain why this is not secure, describe what a replay attack is, and name one piece of information you would add to each packet to make spoofing harder. You do not need to implement it."
+    },
+    {
+     "t": "h",
+     "text": "Code and Conclusion",
+     "lv": 2
+    },
+    {
+     "t": "q",
+     "id": "q4",
+     "label": "Q4",
+     "text": "Include your telemetry_vehicle code from Part 2 and your ground_control code from Part 3. Annotate the UDP send block, the comma-separated packet format, and the HTTP command parser (*the best you can*!) with comments explaining what each does (you do not need to annotate index.h; the controller page is provided). Then, in a short paragraph: describe the difference between a telemetry downlink and a command uplink, and name one crewed or uncrewed vehicle that uses both simultaneously.",
+     "mono": true
+    }
+   ],
+   "lead": "Submit as a single PDF to Canvas by the end of lab. Both names on the document."
+  },
+  {
+   "id": "quick-reference-new-functions-and-concep",
+   "title": "Quick Reference: New Functions and Concepts",
+   "blocks": [
+    {
+     "t": "table",
+     "head": [
+      "Function / Concept",
+      "What it does"
+     ],
+     "rows": [
+      [
+       "WiFi.begin(ssid)",
+       "Connects to a WiFi network. Returns status."
+      ],
+      [
+       "WiFi.localIP()",
+       "Returns the board’s IP address on the network."
+      ],
+      [
+       "WiFi.RSSI()",
+       "Signal strength in dBm. Closer to 0 is stronger."
+      ],
+      [
+       "Udp.begin(port)",
+       "Opens a UDP socket on the given port number."
+      ],
+      [
+       "Udp.beginPacket(ip, port)",
+       "Starts building a packet addressed to ip:port."
+      ],
+      [
+       "Udp.print(string)",
+       "Writes data into the packet being built."
+      ],
+      [
+       "Udp.endPacket()",
+       "Sends the packet. Fire and forget."
+      ],
+      [
+       "Udp.parsePacket()",
+       "Checks for an incoming packet. Returns its size, or 0."
+      ],
+      [
+       "Udp.read(buffer, len)",
+       "Reads the packet contents into a char array."
+      ],
+      [
+       "Udp.remoteIP()",
+       "IP address of whoever sent the last received packet."
+      ],
+      [
+       "WiFiServer server(80)",
+       "Creates an HTTP server on port 80."
+      ],
+      [
+       "server.available()",
+       "Returns a connected client, or nothing."
+      ],
+      [
+       "AJAX",
+       "Lets a page send a request in the background without reloading. Provided for you in this lab."
+      ],
+      [
+       "IFF",
+       "Identification Friend or Foe. Verify identity before accepting data."
+      ],
+      [
+       "Telemetry downlink",
+       "Vehicle → ground. Sensor data, status, position."
+      ],
+      [
+       "Command uplink",
+       "Ground → vehicle. Throttle, steering, mode changes."
+      ],
+      [
+       "Loss-of-link timer",
+       "Stops the vehicle if no command arrives for a set time. Standard on every drone."
+      ]
+     ]
+    },
+    {
+     "t": "callout",
+     "kind": "info",
+     "title": "Remember",
+     "text": "Nine weeks ago the vehicle was dark. You brought up the display, read the sensors, fused the IMU, detected impacts, drove the wheels, and tuned the autopilot. This week you gave it a voice and put a controller in someone else’s hands. One link remains: next week, the vehicle inspects itself. Everything you have built becomes the checklist."
+    }
+   ],
+   "fold": true
+  }
+ ],
+ "libraries_label": "Required libraries:",
+ "footer": "ERAU Prescott · Fall 2026",
+ "note": "The Word lab document is your main reference. This page is optional: use it if it helps you work through the lab."
+}
